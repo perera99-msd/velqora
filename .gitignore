@@ -1,0 +1,58 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.Python
+.venv/
+venv/
+env/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+htmlcov/
+.coverage
+coverage.xml
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+npm-debug.log*
+pnpm-debug.log*
+
+# Environment & Secrets (NEVER commit real .env files)
+.env
+.env.*
+!.env.example
+!**/.env.example
+
+# Keys & Certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+
+# Logs & Scratch
+*.log
+logs/
+tmp/
+.tmp/
+
+# Docker / Local Data Volumes
+infra/postgres/data/
+infra/redis/data/
+
+# OS & IDEs
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo

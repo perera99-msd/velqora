@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a defect in VELQORA services, routing, or UI
+title: "[BUG] "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: track
+    attributes:
+      label: Affected Engineering Track
+      options:
+        - "Track 1 - Security, Vault & Infrastructure"
+        - "Track 2 - Gateway, Routing & Agents"
+        - "Track 3 - Web Workspace, Studios & Onboarding"
+        - "Track 4 - Quality, Testing & Documentation"
+    validations:
+      required: true
+  - type: dropdown
+    id: environment
+    attributes:
+      label: Environment
+      options:
+        - "Local Docker"
+        - "Staging (Phase 1)"
+        - "Production"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction Steps (Synthetic Keys Only)
+      description: Never paste real API keys, tokens, or user credentials.
+    validations:
+      required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+    validations:
+      required: true

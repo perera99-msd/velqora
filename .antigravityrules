@@ -1,0 +1,75 @@
+# VELQORA — Engineering Constitution (`.antigravityrules`)
+
+> **Authority:** Every contributor and every Antigravity session operating on this repository MUST obey these invariants without exception. Source of truth: `docs/reference/VELQORA-Master-Architecture-and-Sprint-Roadmap.pdf`.
+
+---
+
+## 1. Five Strict Trust Zones
+
+1. **Zone 1 — Public Web & Edge (`web/`):** Next.js 15 App Router behind WAF/CDN, Cloudflare Turnstile on signup/login/password reset, strict CSP, CSRF protection, and `httpOnly`/`Secure`/`SameSite=Lax` short-lived session cookies.
+2. **Zone 2 — Untrusted Artifact Origin (`usercontent.<domain>`):** Completely separate domain/origin hosting AI-generated HTML/React/Mermaid previews inside a sandbox-restricted `<iframe sandbox="allow-scripts">` with ZERO `allow-same-origin` privilege to main origin cookies, `localStorage`, or parent DOM.
+3. **Zone 3 — Core Application & Gateway (`api/`):** FastAPI gateway handling authentication, chat histories, tenant-isolated RAG queries, Auto Mode routing, failover, and outbound provider HTTP calls. NEVER holds KMS IAM permissions, NEVER reads raw KMS master keys, and NEVER queries the `vault` database schema directly.
+4. **Zone 4 — Isolated Key Broker (`key-broker/`):** Internal-only microservice with ZERO public ingress (bound strictly to internal Docker/VPC `vault_net`). Exclusive holder of KMS IAM permissions and `velqora_broker` DB role. Receives scoped, authenticated internal requests from `api/` to store, verify, crypto-shred, or unwrap a single API key for one outbound call. Zero access to `app` (chat/file/RAG) tables.
+5. **Zone 5 — Untrusted Execution & Scanning:** Air-gapped ephemeral gVisor (`runsc`) / Firecracker sandbox (`--network=none`, read-only rootfs, bounded `/tmp`, strict CPU/RAM/PID/wall-clock caps) for Data/Excel Python runs, plus an isolated ClamAV malware-scanning worker for uploaded files. Zero environment secrets, zero vault credentials, zero internal network routes.
+
+---
+
+## 2. Zero-Trust Key Vault Invariants
+
+- **Non-Exportable KMS Root Key:** Master root key resides strictly inside Cloud KMS (AWS KMS, GCP Cloud KMS, or Azure Key Vault per `docs/adr/ADR-003-kms-and-envelope-encryption.md`). Never store root keys in environment variables, `.env` files, or source code.
+- **Per-User DEK + AAD Owner Binding:** Each user receives a unique 256-bit Data Encryption Key (DEK) wrapped by the KMS root key. Every API key is encrypted with AES-256-GCM bound via Additional Authenticated Data:
+  `AAD = user_id || provider_id || key_id`
+  to prevent cross-account database row-swapping attacks.
+- **Key Versioning & Crypto-Shredding:** Every vault row MUST store `key_version` and `dek_version` for zero-downtime rotation. One-click "Delete All My Keys" (`DELETE /v1/keys/shred-all`) MUST destroy the user's wrapped DEK and all key rows permanently.
+- **Ephemeral In-Memory Plaintext Only:** Decrypted API keys exist in process memory strictly for a single outbound HTTP call. NEVER cache plaintext keys in Redis, write them to disk, attach them to exception tracebacks, return them to clients, or pass them into LLM prompts, agent tools, or code sandboxes.
+- **Write-Only Key API:** NEVER implement a "Reveal Key" endpoint. Once stored, return ONLY a masked preview (last 4 characters) and truncated SHA-256 fingerprint prefix.
+- **Strict Key-to-Host Binding:** Only `api/` attaches a decrypted key to an outbound HTTP request, enforcing a hard runtime assertion that a key registered for Provider A can NEVER be transmitted to Provider B's hostname.
+- **Runtime Hardening & Anomaly Detection:** Disable process core dumps (`RLIMIT_CORE=0` on POSIX), compare internal tokens in constant time (`hmac.compare_digest`), keep decrypted key lifetimes shallow, and enforce per-user and global decrypt-rate anomaly alerts in `key-broker/`.
+- **Global Log & Telemetry Redaction:** FastAPI logging middleware and Sentry `before_send` hooks MUST scrub `gsk_`, `sk-`, `AIza`, `nvapi-`, `thsk-`, `vq_`, `Authorization`, and `Bearer` tokens. Request/response bodies are NEVER logged by default.
+- **Re-Auth & Rate Limits:** Step-up re-authentication (`X-Reauth-Token`) is mandatory before adding, replacing, or deleting keys. `POST /v1/keys/{key_id}/test` MUST be strictly rate-limited per user and IP.
+
+---
+
+## 3. SSRF, Egress & Registry Security
+
+- **Registry Egress Allowlist:** Every registry-defined provider in `registry/models.json` MUST use `https://` and match an exact hostname in `registry/egress-allowlist.json`. Retired/paywalled services (GitHub Models, Cerebras, Hugging Face Inference, Hume AI, SambaNova/Mistral free tiers) MUST NOT be added to the free catalog.
+- **Custom OpenAI-Compatible Provider Guardrails:** Any user-supplied custom base URL MUST:
+  1. Trigger an explicit trust warning in UI/API;
+  2. Enforce `https://` only;
+  3. Block RFC 1918 private ranges, loopback, link-local, CGNAT, IPv6 ULA/loopback, and cloud metadata IPs (`169.254.169.254`, `fd00:ec2::254`, etc.);
+  4. Re-resolve DNS at connect time and pin the validated IP to defeat DNS rebinding;
+  5. Disable HTTP redirects (`follow_redirects=False`).
+
+---
+
+## 4. Tenant Isolation (PostgreSQL + `pgvector`)
+
+- Every `pgvector` similarity query MUST include an explicit parameterized `WHERE user_id = :current_user_id` predicate AND execute under PostgreSQL Row-Level Security (`ENABLE` + `FORCE ROW LEVEL SECURITY` scoped to `app.current_user_id`).
+- Least-privilege DB roles (`velqora_app`, `velqora_broker`, `velqora_migrator`) MUST remain strictly segregated.
+
+---
+
+## 5. Artifact & Uploaded File Safety
+
+- Uploaded files MUST pass strict MIME + magic-byte validation and file size limits -> upload to a private R2 quarantine prefix -> asynchronous ClamAV malware scan -> clean files move to private user R2 storage accessed strictly via short-lived expiring signed URLs; infected files are deleted immediately and audit-logged.
+- Generated HTML/React/Mermaid artifacts render ONLY on `usercontent.<domain>` inside a sandboxed `<iframe>`.
+
+---
+
+## 6. UI, Accessibility & State Coverage Standards
+
+- Mobile-first responsive layouts (collapsible sidebars, touch-friendly bottom sheets, vertical card stacking for Council Mode).
+- Both **Light** and **Dark** themes with verified contrast ratios.
+- **WCAG 2.1 AA** compliance: full keyboard navigation, screen-reader labels on icon controls, ARIA live regions for streaming tokens and failover toasts.
+- Every one of the **8 Specialized Agents** MUST implement explicit **Empty** (starter chips + key status), **Loading/Streaming** (skeletons, progress, cancel button), and **Error/Interrupted** (recovery actions) states.
+- Persistent transparent provider-term badges (`Zero Training`, `Training Warning outside EEA/UK/CH`, `Non-Commercial Only`, `Prototyping Only`, `Free Quota Only + Card Terms`).
+
+---
+
+## 7. Git, Contract, Migration & Team Hygiene
+
+- **OpenAPI-First:** Update `docs/openapi/v1.yaml` BEFORE implementing or altering API routes.
+- **Migrations:** All PostgreSQL schema changes MUST go through Alembic (`api/alembic/`) with tested `downgrade()` scripts.
+- **Branching & Commits:** Never commit or push directly to `main` or `develop`. Use short-lived branches (`feat/<ticket>-<slug>`, `fix/<ticket>-<slug>`, `sec/<ticket>-<slug>`, `docs/<slug>`) with Conventional Commits and SSH-signed commits (`git commit -S`).
+- **Neutral Ownership:** Never reference individual developer names in code, documentation, `CODEOWNERS`, or commit messages; organize strictly by `Track 1` through `Track 4`.
+- **Zero Secrets:** Never commit real API keys, tokens, passwords, or `.env` files. Use `CHANGE_ME_LOCAL_ONLY` in templates and mock/sentinel values in tests.

@@ -1,0 +1,29 @@
+# VELQORA Ownership — Organized strictly by Engineering Tracks 1-4
+# Default review coverage across all tracks
+* @velqora/track-1-security @velqora/track-2-gateway @velqora/track-3-web @velqora/track-4-qa
+
+# Track 1 — Security, Vault & Infrastructure
+/key-broker/ @velqora/track-1-security
+/infra/ @velqora/track-1-security
+/.gitleaks.toml @velqora/track-1-security
+/SECURITY.md @velqora/track-1-security
+/docs/THREAT_MODEL_STRIDE.md @velqora/track-1-security
+/docs/SECURITY_BREACH_RUNBOOK.md @velqora/track-1-security
+/docs/adr/ @velqora/track-1-security
+
+# Track 2 — Gateway, Routing & Agents
+/api/ @velqora/track-2-gateway
+/mock-server/ @velqora/track-2-gateway
+/docs/openapi/ @velqora/track-2-gateway
+
+# Dual-Track Protection on Model Registry & CI Guardrails
+/registry/ @velqora/track-1-security @velqora/track-2-gateway
+/.github/workflows/ @velqora/track-1-security @velqora/track-4-qa
+/.antigravityrules @velqora/track-1-security @velqora/track-4-qa
+
+# Track 3 — Web Workspace, Studios & Onboarding
+/web/ @velqora/track-3-web
+
+# Track 4 — Quality, Testing & Documentation
+/tests/ @velqora/track-4-qa
+/docs/ @velqora/track-4-qa

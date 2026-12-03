@@ -1,0 +1,38 @@
+name: Security Hardening Task
+description: Internal security hardening, threat model action item, or audit remediation (NOT for live vulnerability disclosure)
+title: "[SEC] "
+labels: ["security"]
+body:
+  - type: markdown
+    attributes:
+      value: "**Notice:** Do NOT report live security vulnerabilities here. Use private GitHub Security Advisories per `SECURITY.md`."
+  - type: dropdown
+    id: track
+    attributes:
+      label: Assigned Track
+      options:
+        - "Track 1 - Security, Vault & Infrastructure"
+        - "Track 2 - Gateway, Routing & Agents"
+        - "Track 3 - Web Workspace, Studios & Onboarding"
+        - "Track 4 - Quality, Testing & Documentation"
+    validations:
+      required: true
+  - type: dropdown
+    id: trust_zone
+    attributes:
+      label: Primary Trust Zone
+      options:
+        - "Zone 1 - Public Web & Edge"
+        - "Zone 2 - Untrusted Artifact Origin"
+        - "Zone 3 - Core Gateway (api/)"
+        - "Zone 4 - Isolated Key Broker (key-broker/)"
+        - "Zone 5 - Execution & Scanning Sandbox"
+    validations:
+      required: true
+  - type: textarea
+    id: stride_ref
+    attributes:
+      label: STRIDE Threat Reference & Control Objective
+      description: Reference threat ID in docs/THREAT_MODEL_STRIDE.md and verification criteria.
+    validations:
+      required: true

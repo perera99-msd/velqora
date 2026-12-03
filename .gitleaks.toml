@@ -1,0 +1,50 @@
+title = "VELQORA Gitleaks Secret Detection Rules"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "velqora-virtual-key"
+description = "VELQORA Scoped Virtual Gateway Key (vq_)"
+regex = '''vq_[A-Za-z0-9_-]{24,}'''
+tags = ["key", "velqora"]
+
+[[rules]]
+id = "groq-api-key"
+description = "Groq API Key (gsk_)"
+regex = '''gsk_[A-Za-z0-9]{24,}'''
+tags = ["key", "groq"]
+
+[[rules]]
+id = "openai-openrouter-key"
+description = "OpenAI / OpenRouter / DeepSeek API Key (sk-)"
+regex = '''sk-(?:proj-|or-v1-)?[A-Za-z0-9_-]{24,}'''
+tags = ["key", "openai", "openrouter"]
+
+[[rules]]
+id = "google-ai-studio-key"
+description = "Google AI Studio API Key (AIza)"
+regex = '''AIza[0-9A-Za-z_-]{35}'''
+tags = ["key", "google"]
+
+[[rules]]
+id = "nvidia-nim-key"
+description = "NVIDIA NIM API Key (nvapi-)"
+regex = '''nvapi-[A-Za-z0-9_-]{24,}'''
+tags = ["key", "nvidia"]
+
+[[rules]]
+id = "tokenhub-key"
+description = "TokenHub API Key (thsk-)"
+regex = '''thsk-[A-Za-z0-9_-]{24,}'''
+tags = ["key", "tokenhub"]
+
+[allowlist]
+description = "Allow explicit local placeholders and config rule definitions"
+paths = [
+  '''^\.gitleaks\.toml$''',
+]
+regexes = [
+  '''CHANGE_ME_LOCAL_ONLY''',
+  '''REDACTED_SECRET''',
+]
