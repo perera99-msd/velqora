@@ -1,0 +1,170 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-12-03T00:00:00Z",
+  "allowed_hosts": [
+    {
+      "hostname": "generativelanguage.googleapis.com",
+      "port": 443,
+      "provider_ids": ["google-ai-studio", "google-gemini-paid"],
+      "notes": "Google AI Studio / Gemini API"
+    },
+    {
+      "hostname": "api.groq.com",
+      "port": 443,
+      "provider_ids": ["groq"],
+      "notes": "GroqCloud OpenAI-compatible API"
+    },
+    {
+      "hostname": "openrouter.ai",
+      "port": 443,
+      "provider_ids": ["openrouter-free", "openrouter-paid"],
+      "notes": "OpenRouter API"
+    },
+    {
+      "hostname": "api.cloudflare.com",
+      "port": 443,
+      "provider_ids": ["cloudflare-workers-ai"],
+      "notes": "Cloudflare Workers AI REST & OpenAI endpoints"
+    },
+    {
+      "hostname": "api.z.ai",
+      "port": 443,
+      "provider_ids": ["zai"],
+      "notes": "Z.ai (Zhipu International)"
+    },
+    {
+      "hostname": "integrate.api.nvidia.com",
+      "port": 443,
+      "provider_ids": ["nvidia-nim"],
+      "notes": "NVIDIA NIM Build API"
+    },
+    {
+      "hostname": "api.kilocode.ai",
+      "port": 443,
+      "provider_ids": ["kilo-code-overflow"],
+      "notes": "Kilo Code Zero-Key Overflow Gateway"
+    },
+    {
+      "hostname": "oai.endpoints.kepler.ai.cloud.ovh.net",
+      "port": 443,
+      "provider_ids": ["ovhcloud-overflow"],
+      "notes": "OVHcloud AI Endpoints EU Zero-Key Overflow"
+    },
+    {
+      "hostname": "api.deepgram.com",
+      "port": 443,
+      "provider_ids": ["deepgram"],
+      "notes": "Deepgram STT/TTS"
+    },
+    {
+      "hostname": "api.assemblyai.com",
+      "port": 443,
+      "provider_ids": ["assemblyai"],
+      "notes": "AssemblyAI STT"
+    },
+    {
+      "hostname": "api.gradium.ai",
+      "port": 443,
+      "provider_ids": ["gradium"],
+      "notes": "Gradium Multilingual TTS"
+    },
+    {
+      "hostname": "api.sarvam.ai",
+      "port": 443,
+      "provider_ids": ["sarvam-ai"],
+      "notes": "Sarvam AI Indic API"
+    },
+    {
+      "hostname": "api.cohere.com",
+      "port": 443,
+      "provider_ids": ["cohere-trial"],
+      "notes": "Cohere v2 API"
+    },
+    {
+      "hostname": "api.jina.ai",
+      "port": 443,
+      "provider_ids": ["jina-ai"],
+      "notes": "Jina AI Embeddings & Rerank"
+    },
+    {
+      "hostname": "image.pollinations.ai",
+      "port": 443,
+      "provider_ids": ["pollinations"],
+      "notes": "Pollinations Image Generation"
+    },
+    {
+      "hostname": "api.runware.ai",
+      "port": 443,
+      "provider_ids": ["runware"],
+      "notes": "Runware Image API"
+    },
+    {
+      "hostname": "api.agnes.ai",
+      "port": 443,
+      "provider_ids": ["agnes-ai"],
+      "notes": "Agnes AI Image & Video"
+    },
+    {
+      "hostname": "open.bigmodel.cn",
+      "port": 443,
+      "provider_ids": ["bigmodel-cn"],
+      "notes": "BigModel Mainland China"
+    },
+    {
+      "hostname": "dashscope-intl.aliyuncs.com",
+      "port": 443,
+      "provider_ids": ["alibaba-model-studio-sg"],
+      "notes": "Alibaba Cloud Model Studio Singapore"
+    },
+    {
+      "hostname": "api.anthropic.com",
+      "port": 443,
+      "provider_ids": ["anthropic"],
+      "notes": "Anthropic Claude Paid Escalation"
+    },
+    {
+      "hostname": "api.openai.com",
+      "port": 443,
+      "provider_ids": ["openai"],
+      "notes": "OpenAI Paid Escalation"
+    },
+    {
+      "hostname": "api.deepseek.com",
+      "port": 443,
+      "provider_ids": ["deepseek-official"],
+      "notes": "DeepSeek Official Paid Escalation"
+    }
+  ],
+  "blocked_retired_providers": [
+    {
+      "provider_slug": "github-models",
+      "blocked_hosts": ["models.inference.ai.azure.com", "models.github.ai"],
+      "reason": "Retired July 30, 2026"
+    },
+    {
+      "provider_slug": "cerebras",
+      "blocked_hosts": ["api.cerebras.ai"],
+      "reason": "Card-gated trial since Oct 2026"
+    },
+    {
+      "provider_slug": "huggingface-inference",
+      "blocked_hosts": ["api-inference.huggingface.co", "router.huggingface.co"],
+      "reason": "Free monthly credits ended Nov 2026"
+    },
+    {
+      "provider_slug": "hume-ai",
+      "blocked_hosts": ["api.hume.ai"],
+      "reason": "Retired Nov 2026"
+    },
+    {
+      "provider_slug": "sambanova",
+      "blocked_hosts": ["api.sambanova.ai"],
+      "reason": "Unconfirmed/conflicting free tier (connect via Custom Provider slot if desired)"
+    },
+    {
+      "provider_slug": "mistral-free",
+      "blocked_hosts": ["api.mistral.ai"],
+      "reason": "Unconfirmed/conflicting free tier (connect via Custom Provider slot if desired)"
+    }
+  ]
+}

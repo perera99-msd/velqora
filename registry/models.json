@@ -1,0 +1,1066 @@
+{
+  "schema_version": "1.0.0",
+  "catalog_version": "2026.12.0",
+  "updated_at": "2026-12-03T00:00:00Z",
+  "signature_metadata": {
+    "signing_required_for_release": true,
+    "key_id": "velqora-registry-ed25519-v1",
+    "algorithm": "ed25519"
+  },
+  "providers": [
+    {
+      "provider_id": "google-ai-studio",
+      "display_name": "Google AI Studio (Gemini)",
+      "tier": "tier_1",
+      "region": "USA / Global",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "adapter": "google_genai",
+      "signup_url": "https://aistudio.google.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": true,
+        "zero_training_eligible": false,
+        "commercial_use": "upstream_varies",
+        "ui_badge": "Recurring console quotas; Training Warning outside EEA/UK/CH"
+      },
+      "rate_limits": {
+        "rpm": 15,
+        "rpd": 1500,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "daily_pt_midnight",
+        "quota_summary": "Recurring console quotas (1M context)"
+      },
+      "models": [
+        {
+          "model_id": "gemini-3.8-flash",
+          "display_name": "Gemini 3.8 Flash (1M)",
+          "capabilities": ["text", "coding", "vision_in", "long_context", "tool_calling"],
+          "context_window": 1000000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "gemini-4-hydrogen",
+          "display_name": "Gemini 4 Hydrogen",
+          "capabilities": ["text", "coding", "vision_in", "tool_calling"],
+          "context_window": 256000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "gemini-3.5-flash-lite",
+          "display_name": "Gemini 3.5 Flash-Lite",
+          "capabilities": ["text", "coding"],
+          "context_window": 1000000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "gemma-4",
+          "display_name": "Gemma 4",
+          "capabilities": ["text", "coding"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "gemini-embedding-001",
+          "display_name": "Gemini Embeddings",
+          "capabilities": ["embeddings"],
+          "context_window": 8192,
+          "default_enabled": true
+        },
+        {
+          "model_id": "gemini-3.5-transcribe",
+          "display_name": "Gemini 3.5 Transcribe",
+          "capabilities": ["stt"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "groq",
+      "display_name": "Groq (GroqCloud)",
+      "tier": "tier_1",
+      "region": "USA / Global",
+      "base_url": "https://api.groq.com/openai/v1",
+      "adapter": "openai_compat",
+      "signup_url": "https://console.groq.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "30 RPM / 1K RPD / 200K TPD; 8 hrs/day STT; Zero Training • Commercial OK"
+      },
+      "rate_limits": {
+        "rpm": 30,
+        "rpd": 1000,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "daily_utc_midnight",
+        "quota_summary": "30 RPM / 1K RPD / 200K TPD; 8 hrs/day STT"
+      },
+      "models": [
+        {
+          "model_id": "openai/gpt-oss-120b",
+          "display_name": "GPT-OSS 120B",
+          "capabilities": ["text", "coding", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "openai/gpt-oss-20b",
+          "display_name": "GPT-OSS 20B",
+          "capabilities": ["text", "coding", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "qwen/qwen3.8-27b",
+          "display_name": "Qwen 3.8 27B Vision",
+          "capabilities": ["text", "coding", "vision_in", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "whisper-large-v3-turbo",
+          "display_name": "Whisper Large v3 Turbo",
+          "capabilities": ["stt"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "orpheus-v1-english",
+          "display_name": "Orpheus v1 English TTS",
+          "capabilities": ["tts"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "llama-prompt-guard-2",
+          "display_name": "Prompt Guard",
+          "capabilities": ["safety"],
+          "context_window": 8192,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "openrouter-free",
+      "display_name": "OpenRouter (:free)",
+      "tier": "tier_1",
+      "region": "USA / Global",
+      "base_url": "https://openrouter.ai/api/v1",
+      "adapter": "openai_compat_sse_error",
+      "signup_url": "https://openrouter.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": true,
+        "zero_training_eligible": false,
+        "commercial_use": "upstream_varies",
+        "ui_badge": "20 RPM / 50 RPD (1K RPD after $10 top-up); Upstream Terms Vary"
+      },
+      "rate_limits": {
+        "rpm": 20,
+        "rpd": 50,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "daily_utc_midnight",
+        "quota_summary": "20 RPM / 50 RPD (1K RPD after $10 top-up)"
+      },
+      "models": [
+        {
+          "model_id": "openrouter/free",
+          "display_name": "OpenRouter Rotating :free Catalog (DeepSeek/Qwen/GLM/Nemotron/Gemma/MiniMax/ERNIE)",
+          "capabilities": ["text", "coding", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "cloudflare-workers-ai",
+      "display_name": "Cloudflare Workers AI",
+      "tier": "tier_2",
+      "region": "USA / Global",
+      "base_url": "https://api.cloudflare.com/client/v4/accounts",
+      "adapter": "cloudflare_workers_ai",
+      "signup_url": "https://dash.cloudflare.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "10,000 Neurons/day (~173 FLUX images/day), hard stop; Zero Training • Commercial OK"
+      },
+      "rate_limits": {
+        "rpm": 60,
+        "rpd": 173,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "daily_utc_midnight",
+        "quota_summary": "10,000 Neurons/day hard stop"
+      },
+      "models": [
+        {
+          "model_id": "@cf/black-forest-labs/flux-1-schnell",
+          "display_name": "FLUX.1 Schnell",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "@cf/black-forest-labs/flux-2-dev",
+          "display_name": "FLUX.2",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "@cf/stabilityai/stable-diffusion-xl-base-1.0",
+          "display_name": "SDXL",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "@cf/openai/gpt-oss-120b",
+          "display_name": "GPT-OSS 120B (Cloudflare)",
+          "capabilities": ["text", "coding"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+          "display_name": "Llama 3.3 70B FP8 Fast",
+          "capabilities": ["text", "coding"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "@cf/qwen/qwen3-30b-a3b-fp8",
+          "display_name": "Qwen 3",
+          "capabilities": ["text", "coding"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "@cf/zai-org/glm-4.7-flash",
+          "display_name": "GLM-4.7-Flash (Cloudflare)",
+          "capabilities": ["text", "coding", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "zai",
+      "display_name": "Z.ai (Zhipu International)",
+      "tier": "tier_2",
+      "region": "China (Global)",
+      "base_url": "https://api.z.ai/api/paas/v4",
+      "adapter": "openai_compat",
+      "signup_url": "https://z.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "Unlimited $0/token, no card/phone; ~1 concurrent req; Zero Training"
+      },
+      "rate_limits": {
+        "rpm": 12,
+        "rpd": null,
+        "ttft_timeout_ms": 35000,
+        "reset_policy": "unlimited_concurrency_1",
+        "quota_summary": "Unlimited $0/token (~1 concurrent req, 35s TTFT timeout)"
+      },
+      "models": [
+        {
+          "model_id": "glm-4.7-flash",
+          "display_name": "GLM-4.7-Flash (200K)",
+          "capabilities": ["text", "coding", "long_context", "tool_calling"],
+          "context_window": 200000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "glm-4.6v-flash",
+          "display_name": "GLM-4.6V-Flash (Vision/Video/File)",
+          "capabilities": ["text", "vision_in", "long_context"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "nvidia-nim",
+      "display_name": "NVIDIA NIM (Build)",
+      "tier": "tier_2",
+      "region": "USA / Global",
+      "base_url": "https://integrate.api.nvidia.com/v1",
+      "adapter": "openai_compat",
+      "signup_url": "https://build.nvidia.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "prototyping_only",
+        "ui_badge": "~40 RPM; Prototyping / Non-Production Only"
+      },
+      "rate_limits": {
+        "rpm": 40,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "rolling_rpm",
+        "quota_summary": "~40 RPM across 100+ open models"
+      },
+      "models": [
+        {
+          "model_id": "deepseek-ai/deepseek-v3.2",
+          "display_name": "DeepSeek / Qwen / Llama / GLM / Kimi / Step-5-Preview",
+          "capabilities": ["text", "coding", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "openai/whisper-large-v3",
+          "display_name": "NVIDIA NIM Whisper",
+          "capabilities": ["stt"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "kilo-code-overflow",
+      "display_name": "Kilo Code Gateway (Overflow Pool)",
+      "tier": "overflow",
+      "region": "USA / Global",
+      "base_url": "https://api.kilocode.ai/api/openrouter",
+      "adapter": "openai_compat",
+      "signup_url": "https://kilocode.ai/",
+      "auth_type": "none_overflow",
+      "zero_key_pool": true,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": true,
+        "zero_training_eligible": false,
+        "commercial_use": "upstream_varies",
+        "ui_badge": "Zero-Key Emergency Overflow (200 req/hr/IP)"
+      },
+      "rate_limits": {
+        "rpm": 10,
+        "rpd": 200,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "hourly_ip_limit",
+        "quota_summary": "200 req/hr/IP emergency overflow"
+      },
+      "models": [
+        {
+          "model_id": "kilo-auto/free",
+          "display_name": "Kilo Auto Free",
+          "capabilities": ["text", "coding"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "ovhcloud-overflow",
+      "display_name": "OVHcloud AI Endpoints (Overflow Pool)",
+      "tier": "overflow",
+      "region": "EU",
+      "base_url": "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1",
+      "adapter": "openai_compat",
+      "signup_url": "https://endpoints.ai.cloud.ovh.net/",
+      "auth_type": "none_overflow",
+      "zero_key_pool": true,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "Zero-Key Emergency Overflow (2 RPM/IP, EU)"
+      },
+      "rate_limits": {
+        "rpm": 2,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "rolling_rpm_ip",
+        "quota_summary": "2 RPM/IP anonymous EU pool"
+      },
+      "models": [
+        {
+          "model_id": "Meta-Llama-3_3-70B-Instruct",
+          "display_name": "OVHcloud EU Open Model Pool",
+          "capabilities": ["text", "coding"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "deepgram",
+      "display_name": "Deepgram",
+      "tier": "tier_3",
+      "region": "USA / Global",
+      "base_url": "https://api.deepgram.com/v1",
+      "adapter": "deepgram_rest",
+      "signup_url": "https://console.deepgram.com/",
+      "auth_type": "api_key_header",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "$200 non-expiring credit; Zero Training"
+      },
+      "rate_limits": {
+        "rpm": 60,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "credit_balance",
+        "quota_summary": "$200 non-expiring credit"
+      },
+      "models": [
+        {
+          "model_id": "nova-3",
+          "display_name": "Deepgram Nova-3 STT",
+          "capabilities": ["stt"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "aura-2",
+          "display_name": "Deepgram Aura-2 TTS",
+          "capabilities": ["tts"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "assemblyai",
+      "display_name": "AssemblyAI",
+      "tier": "tier_3",
+      "region": "USA / Global",
+      "base_url": "https://api.assemblyai.com/v2",
+      "adapter": "assemblyai_rest",
+      "signup_url": "https://www.assemblyai.com/",
+      "auth_type": "api_key_header",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "$50 credit (Universal-2)"
+      },
+      "rate_limits": {
+        "rpm": 30,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "credit_balance",
+        "quota_summary": "$50 starter credit"
+      },
+      "models": [
+        {
+          "model_id": "universal-2",
+          "display_name": "AssemblyAI Universal-2 STT",
+          "capabilities": ["stt"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "gradium",
+      "display_name": "Gradium",
+      "tier": "tier_3",
+      "region": "Global",
+      "base_url": "https://api.gradium.ai/v1",
+      "adapter": "gradium_rest",
+      "signup_url": "https://gradium.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "upstream_varies",
+        "ui_badge": "20K recurring TTS credits/month, 5 languages + cloning"
+      },
+      "rate_limits": {
+        "rpm": 20,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "monthly_recurring",
+        "quota_summary": "20K recurring TTS credits/month"
+      },
+      "models": [
+        {
+          "model_id": "gradium-tts-multilingual",
+          "display_name": "Gradium Multilingual TTS + Cloning",
+          "capabilities": ["tts"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "sarvam-ai",
+      "display_name": "Sarvam AI",
+      "tier": "tier_3",
+      "region": "India / Global",
+      "base_url": "https://api.sarvam.ai/v1",
+      "adapter": "sarvam_rest",
+      "signup_url": "https://dashboard.sarvam.ai/",
+      "auth_type": "api_key_header",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "INR 100 universal credit — Indic LLMs, STT, TTS, translation"
+      },
+      "rate_limits": {
+        "rpm": 30,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "credit_balance",
+        "quota_summary": "INR 100 universal credit"
+      },
+      "models": [
+        {
+          "model_id": "bulbul:v2",
+          "display_name": "Sarvam Bulbul Indic TTS",
+          "capabilities": ["tts"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "saarika:v2",
+          "display_name": "Sarvam Saarika Indic STT",
+          "capabilities": ["stt"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "sarvam-m",
+          "display_name": "Sarvam Indic LLM",
+          "capabilities": ["text"],
+          "context_window": 32768,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "cohere-trial",
+      "display_name": "Cohere Trial",
+      "tier": "tier_3",
+      "region": "USA / Global",
+      "base_url": "https://api.cohere.com/v2",
+      "adapter": "cohere_v2",
+      "signup_url": "https://dashboard.cohere.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": true,
+        "zero_training_eligible": false,
+        "commercial_use": "non_commercial_only",
+        "ui_badge": "1,000 calls/month — Non-Commercial Only"
+      },
+      "rate_limits": {
+        "rpm": 20,
+        "rpd": 1000,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "monthly_1000_calls",
+        "quota_summary": "1,000 calls/month (native /v2 adapter)"
+      },
+      "models": [
+        {
+          "model_id": "command-a-03-2025",
+          "display_name": "Cohere Command-A",
+          "capabilities": ["text", "long_context", "tool_calling"],
+          "context_window": 256000,
+          "default_enabled": true
+        },
+        {
+          "model_id": "embed-v4.0",
+          "display_name": "Cohere Embed v4",
+          "capabilities": ["embeddings"],
+          "context_window": 8192,
+          "default_enabled": true
+        },
+        {
+          "model_id": "rerank-v3.5",
+          "display_name": "Cohere Rerank v3.5",
+          "capabilities": ["rerank"],
+          "context_window": 4096,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "jina-ai",
+      "display_name": "Jina AI",
+      "tier": "tier_3",
+      "region": "Global",
+      "base_url": "https://api.jina.ai/v1",
+      "adapter": "jina_rest",
+      "signup_url": "https://jina.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "10M embedding tokens, 500 RPM"
+      },
+      "rate_limits": {
+        "rpm": 500,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "token_bucket_10m",
+        "quota_summary": "10M embedding tokens, 500 RPM"
+      },
+      "models": [
+        {
+          "model_id": "jina-embeddings-v5",
+          "display_name": "Jina Embeddings v5",
+          "capabilities": ["embeddings"],
+          "context_window": 8192,
+          "default_enabled": true
+        },
+        {
+          "model_id": "jina-reranker-v2",
+          "display_name": "Jina Reranker v2",
+          "capabilities": ["rerank"],
+          "context_window": 8192,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "pollinations",
+      "display_name": "Pollinations.ai",
+      "tier": "tier_3",
+      "region": "Global",
+      "base_url": "https://image.pollinations.ai",
+      "adapter": "pollinations_rest",
+      "signup_url": "https://pollinations.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": true,
+        "zero_training_eligible": false,
+        "commercial_use": "upstream_varies",
+        "ui_badge": "Free Community Image Endpoint"
+      },
+      "rate_limits": {
+        "rpm": 15,
+        "rpd": null,
+        "ttft_timeout_ms": 20000,
+        "reset_policy": "rolling_rpm",
+        "quota_summary": "Free tier rate-limited image generation"
+      },
+      "models": [
+        {
+          "model_id": "flux",
+          "display_name": "Pollinations FLUX",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "runware",
+      "display_name": "Runware",
+      "tier": "tier_3",
+      "region": "Global",
+      "base_url": "https://api.runware.ai/v1",
+      "adapter": "runware_rest",
+      "signup_url": "https://runware.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "$2 business-email credit"
+      },
+      "rate_limits": {
+        "rpm": 60,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "credit_balance",
+        "quota_summary": "$2 business-email credit"
+      },
+      "models": [
+        {
+          "model_id": "runware:100@1",
+          "display_name": "Runware FLUX Fast",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "agnes-ai",
+      "display_name": "Agnes AI",
+      "tier": "tier_3",
+      "region": "Global",
+      "base_url": "https://api.agnes.ai/v1",
+      "adapter": "agnes_rest",
+      "signup_url": "https://agnes.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "upstream_varies",
+        "ui_badge": "Image + limited-time Video credits"
+      },
+      "rate_limits": {
+        "rpm": 15,
+        "rpd": null,
+        "ttft_timeout_ms": 20000,
+        "reset_policy": "promotional_quota",
+        "quota_summary": "Free image + limited-time video quota"
+      },
+      "models": [
+        {
+          "model_id": "agnes-image-2.1-flash",
+          "display_name": "Agnes Image 2.1 Flash",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "agnes-video-2.5-flash",
+          "display_name": "Agnes Video 2.5 Flash",
+          "capabilities": ["video_gen"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "bigmodel-cn",
+      "display_name": "BigModel Mainland (Zhipu CN)",
+      "tier": "tier_3",
+      "region": "China Mainland (CN Account/Phone)",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "adapter": "openai_compat",
+      "signup_url": "https://open.bigmodel.cn/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": false,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "CN Account/Phone Required; Free Image/Video Flash"
+      },
+      "rate_limits": {
+        "rpm": 10,
+        "rpd": null,
+        "ttft_timeout_ms": 35000,
+        "reset_policy": "rolling_concurrency",
+        "quota_summary": "CN account free image/video generation"
+      },
+      "models": [
+        {
+          "model_id": "cogview-3-flash",
+          "display_name": "CogView-3 Flash",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "cogvideox-flash",
+          "display_name": "CogVideoX Flash",
+          "capabilities": ["video_gen"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "alibaba-model-studio-sg",
+      "display_name": "Alibaba Cloud Model Studio (Singapore)",
+      "tier": "tier_3",
+      "region": "Singapore / International",
+      "base_url": "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      "adapter": "alibaba_dashscope",
+      "signup_url": "https://modelstudio.console.alibabacloud.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": false,
+      "requires_credit_card": true,
+      "requires_billing_cutoff_ack": true,
+      "billing_cutoff_warning": "Mandatory: Enable 'Free Quota Only' inside Alibaba Cloud Model Studio console so requests stop cleanly instead of billing after 1,650 video sec / 2,000 images / 1M tokens.",
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "commercial_ok",
+        "ui_badge": "Free Quota Only + Card Terms Modal Required"
+      },
+      "rate_limits": {
+        "rpm": 30,
+        "rpd": null,
+        "ttft_timeout_ms": 20000,
+        "reset_policy": "intro_free_quota_cutoff",
+        "quota_summary": "1,650 video sec / 2,000 images / 1M tokens (Free Quota Only)"
+      },
+      "models": [
+        {
+          "model_id": "wan-2.5-t2v",
+          "display_name": "Alibaba Wan Video (Free Quota Only)",
+          "capabilities": ["video_gen"],
+          "context_window": null,
+          "default_enabled": true
+        },
+        {
+          "model_id": "qwen-image-plus",
+          "display_name": "Alibaba Qwen Image",
+          "capabilities": ["image_gen"],
+          "context_window": null,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "anthropic",
+      "display_name": "Anthropic (Claude — Paid Escalation)",
+      "tier": "tier_4",
+      "region": "USA / Global",
+      "base_url": "https://api.anthropic.com/v1",
+      "adapter": "anthropic_messages",
+      "signup_url": "https://console.anthropic.com/",
+      "auth_type": "api_key_header",
+      "zero_key_pool": false,
+      "paid_only": true,
+      "requires_credit_card": true,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "paid_terms",
+        "ui_badge": "Paid Escalation Only • Zero-Training API"
+      },
+      "rate_limits": {
+        "rpm": 50,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "paid_tier_limits",
+        "quota_summary": "Opt-in Paid Tier 4 Escalation"
+      },
+      "models": [
+        {
+          "model_id": "claude-sonnet-4-5",
+          "display_name": "Claude Sonnet 4.5",
+          "capabilities": ["text", "coding", "vision_in", "long_context", "tool_calling"],
+          "context_window": 200000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "openai",
+      "display_name": "OpenAI (GPT / Codex — Paid Escalation)",
+      "tier": "tier_4",
+      "region": "USA / Global",
+      "base_url": "https://api.openai.com/v1",
+      "adapter": "openai_compat",
+      "signup_url": "https://platform.openai.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": true,
+      "requires_credit_card": true,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "paid_terms",
+        "ui_badge": "Paid Escalation Only • Zero-Training API"
+      },
+      "rate_limits": {
+        "rpm": 60,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "paid_tier_limits",
+        "quota_summary": "Opt-in Paid Tier 4 Escalation"
+      },
+      "models": [
+        {
+          "model_id": "gpt-5-codex",
+          "display_name": "GPT / Codex (Paid)",
+          "capabilities": ["text", "coding", "vision_in", "tool_calling"],
+          "context_window": 200000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "deepseek-official",
+      "display_name": "DeepSeek Official (Paid Escalation)",
+      "tier": "tier_4",
+      "region": "Global",
+      "base_url": "https://api.deepseek.com/v1",
+      "adapter": "openai_compat",
+      "signup_url": "https://platform.deepseek.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": true,
+      "requires_credit_card": true,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "paid_terms",
+        "ui_badge": "Paid Escalation Only"
+      },
+      "rate_limits": {
+        "rpm": 60,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "paid_tier_limits",
+        "quota_summary": "Opt-in Paid Tier 4 Escalation"
+      },
+      "models": [
+        {
+          "model_id": "deepseek-reasoner",
+          "display_name": "DeepSeek Official",
+          "capabilities": ["text", "coding", "tool_calling"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "google-gemini-paid",
+      "display_name": "Google Gemini Paid (Escalation)",
+      "tier": "tier_4",
+      "region": "USA / Global",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
+      "adapter": "google_genai",
+      "signup_url": "https://aistudio.google.com/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": true,
+      "requires_credit_card": true,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "paid_terms",
+        "ui_badge": "Paid Escalation Only • Zero-Training Paid Tier"
+      },
+      "rate_limits": {
+        "rpm": 120,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "paid_tier_limits",
+        "quota_summary": "Opt-in Paid Gemini Escalation"
+      },
+      "models": [
+        {
+          "model_id": "gemini-3.8-pro",
+          "display_name": "Gemini Paid Pro",
+          "capabilities": ["text", "coding", "vision_in", "long_context", "tool_calling"],
+          "context_window": 1000000,
+          "default_enabled": true
+        }
+      ]
+    },
+    {
+      "provider_id": "openrouter-paid",
+      "display_name": "OpenRouter Credits (Paid Escalation)",
+      "tier": "tier_4",
+      "region": "USA / Global",
+      "base_url": "https://openrouter.ai/api/v1",
+      "adapter": "openai_compat_sse_error",
+      "signup_url": "https://openrouter.ai/",
+      "auth_type": "bearer",
+      "zero_key_pool": false,
+      "paid_only": true,
+      "requires_credit_card": true,
+      "requires_billing_cutoff_ack": false,
+      "privacy_and_terms": {
+        "trains_on_free_data": false,
+        "zero_training_eligible": true,
+        "commercial_use": "paid_terms",
+        "ui_badge": "Paid Credits Escalation (Chat + Video)"
+      },
+      "rate_limits": {
+        "rpm": 60,
+        "rpd": null,
+        "ttft_timeout_ms": 15000,
+        "reset_policy": "credit_balance",
+        "quota_summary": "Opt-in Paid OpenRouter Credits"
+      },
+      "models": [
+        {
+          "model_id": "openrouter/paid-video",
+          "display_name": "OpenRouter Paid Video / Frontier Pool",
+          "capabilities": ["text", "coding", "video_gen"],
+          "context_window": 128000,
+          "default_enabled": true
+        }
+      ]
+    }
+  ]
+}

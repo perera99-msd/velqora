@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0.0",
+  "updated_at": "2026-12-03T00:00:00Z",
+  "agents": {
+    "general_chat": true,
+    "code_architect": true,
+    "image_studio": true,
+    "video_studio": true,
+    "data_analyst": true,
+    "deep_research_rag": true,
+    "voice_audio_studio": true,
+    "council_consensus": true
+  },
+  "platform": {
+    "privacy_shield": true,
+    "zero_key_overflow": true,
+    "custom_openai_provider": true,
+    "paid_escalation": false,
+    "virtual_gateway_v1": true,
+    "intent_redirection": true,
+    "video_storyboard_fallback": true
+  },
+  "provider_kill_switches": {
+    "google-ai-studio": false,
+    "groq": false,
+    "openrouter-free": false,
+    "cloudflare-workers-ai": false,
+    "zai": false,
+    "nvidia-nim": false,
+    "kilo-code-overflow": false,
+    "ovhcloud-overflow": false,
+    "deepgram": false,
+    "assemblyai": false,
+    "gradium": false,
+    "sarvam-ai": false,
+    "cohere-trial": false,
+    "jina-ai": false,
+    "pollinations": false,
+    "runware": false,
+    "agnes-ai": false,
+    "bigmodel-cn": false,
+    "alibaba-model-studio-sg": false,
+    "anthropic": false,
+    "openai": false,
+    "deepseek-official": false,
+    "google-gemini-paid": false,
+    "openrouter-paid": false
+  }
+}

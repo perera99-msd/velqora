@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://velqora.invalid/schemas/models.schema.json",
+  "title": "VELQORA Signed Model Registry",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "catalog_version",
+    "updated_at",
+    "signature_metadata",
+    "providers"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "catalog_version": {
+      "type": "string",
+      "pattern": "^[0-9]{4}\\.[0-9]{2}\\.[0-9]+$"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "signature_metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["signing_required_for_release", "key_id", "algorithm"],
+      "properties": {
+        "signing_required_for_release": { "type": "boolean" },
+        "key_id": { "type": "string", "minLength": 3 },
+        "algorithm": { "type": "string", "enum": ["ed25519", "ecdsa-p256-sha256"] }
+      }
+    },
+    "providers": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "provider_id",
+          "display_name",
+          "tier",
+          "region",
+          "base_url",
+          "adapter",
+          "signup_url",
+          "auth_type",
+          "zero_key_pool",
+          "paid_only",
+          "requires_credit_card",
+          "requires_billing_cutoff_ack",
+          "privacy_and_terms",
+          "rate_limits",
+          "models"
+        ],
+        "properties": {
+          "provider_id": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$"
+          },
+          "display_name": {
+            "type": "string",
+            "minLength": 2
+          },
+          "tier": {
+            "type": "string",
+            "enum": ["tier_1", "tier_2", "overflow", "tier_3", "tier_4"]
+          },
+          "region": {
+            "type": "string",
+            "minLength": 2
+          },
+          "base_url": {
+            "type": "string",
+            "pattern": "^https://[a-z0-9.-]+(?:/[A-Za-z0-9._/-]*)?$"
+          },
+          "adapter": {
+            "type": "string",
+            "enum": [
+              "openai_compat",
+              "openai_compat_sse_error",
+              "google_genai",
+              "cloudflare_workers_ai",
+              "cohere_v2",
+              "deepgram_rest",
+              "assemblyai_rest",
+              "gradium_rest",
+              "sarvam_rest",
+              "jina_rest",
+              "pollinations_rest",
+              "runware_rest",
+              "agnes_rest",
+              "alibaba_dashscope",
+              "anthropic_messages"
+            ]
+          },
+          "signup_url": {
+            "type": "string",
+            "pattern": "^https://[a-z0-9.-]+(?:/[A-Za-z0-9._/-]*)?$"
+          },
+          "auth_type": {
+            "type": "string",
+            "enum": ["bearer", "api_key_header", "none_overflow"]
+          },
+          "zero_key_pool": { "type": "boolean" },
+          "paid_only": { "type": "boolean" },
+          "requires_credit_card": { "type": "boolean" },
+          "requires_billing_cutoff_ack": { "type": "boolean" },
+          "billing_cutoff_warning": { "type": "string" },
+          "privacy_and_terms": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "trains_on_free_data",
+              "zero_training_eligible",
+              "commercial_use",
+              "ui_badge"
+            ],
+            "properties": {
+              "trains_on_free_data": { "type": "boolean" },
+              "zero_training_eligible": { "type": "boolean" },
+              "commercial_use": {
+                "type": "string",
+                "enum": [
+                  "commercial_ok",
+                  "non_commercial_only",
+                  "prototyping_only",
+                  "upstream_varies",
+                  "paid_terms"
+                ]
+              },
+              "ui_badge": { "type": "string", "minLength": 2 }
+            }
+          },
+          "rate_limits": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["rpm", "rpd", "ttft_timeout_ms", "reset_policy", "quota_summary"],
+            "properties": {
+              "rpm": { "type": ["integer", "null"], "minimum": 1 },
+              "rpd": { "type": ["integer", "null"], "minimum": 1 },
+              "ttft_timeout_ms": { "type": "integer", "minimum": 1000, "maximum": 120000 },
+              "reset_policy": { "type": "string", "minLength": 2 },
+              "quota_summary": { "type": "string", "minLength": 2 }
+            }
+          },
+          "models": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "model_id",
+                "display_name",
+                "capabilities",
+                "context_window",
+                "default_enabled"
+              ],
+              "properties": {
+                "model_id": { "type": "string", "minLength": 1 },
+                "display_name": { "type": "string", "minLength": 1 },
+                "capabilities": {
+                  "type": "array",
+                  "minItems": 1,
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "text",
+                      "coding",
+                      "vision_in",
+                      "long_context",
+                      "tool_calling",
+                      "image_gen",
+                      "video_gen",
+                      "stt",
+                      "tts",
+                      "embeddings",
+                      "rerank",
+                      "safety"
+                    ]
+                  }
+                },
+                "context_window": { "type": ["integer", "null"], "minimum": 1 },
+                "default_enabled": { "type": "boolean" }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

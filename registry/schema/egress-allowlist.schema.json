@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://velqora.invalid/schemas/egress-allowlist.schema.json",
+  "title": "VELQORA Registry Egress Host Allowlist",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "updated_at", "allowed_hosts", "blocked_retired_providers"],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "updated_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "allowed_hosts": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["hostname", "port", "provider_ids", "notes"],
+        "properties": {
+          "hostname": {
+            "type": "string",
+            "pattern": "^[a-z0-9.-]+$"
+          },
+          "port": {
+            "type": "integer",
+            "const": 443
+          },
+          "provider_ids": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "pattern": "^[a-z0-9-]+$" }
+          },
+          "notes": { "type": "string", "minLength": 2 }
+        }
+      }
+    },
+    "blocked_retired_providers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["provider_slug", "blocked_hosts", "reason"],
+        "properties": {
+          "provider_slug": { "type": "string", "minLength": 2 },
+          "blocked_hosts": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 3 }
+          },
+          "reason": { "type": "string", "minLength": 3 }
+        }
+      }
+    }
+  }
+}
