@@ -24,14 +24,14 @@ logs: ## Follow local Docker Compose logs
 	docker compose -f $(COMPOSE_FILE) logs -f
 
 validate-registry: ## Validate model registry and egress allowlist against Draft 2020-12 schemas
-	uv run --no-project --with jsonschema python -c "import json, pathlib, urllib.parse; from jsonschema import Draft202012Validator; root = pathlib.Path('registry'); models = json.loads((root / 'models.json').read_text(encoding='utf-8')); models_schema = json.loads((root / 'schema/models.schema.json').read_text(encoding='utf-8')); egress = json.loads((root / 'egress-allowlist.json').read_text(encoding='utf-8')); egress_schema = json.loads((root / 'schema/egress-allowlist.schema.json').read_text(encoding='utf-8')); Draft202012Validator(models_schema).validate(models); Draft202012Validator(egress_schema).validate(egress); allowed = {h['hostname'] for h in egress['allowed_hosts']}; [(_ for _ in ()).throw(AssertionError(f'Disallowed host for {p[\"provider_id\"]}')) for p in models['providers'] if urllib.parse.urlparse(p['base_url']).scheme != 'https' or urllib.parse.urlparse(p['base_url']).hostname not in allowed]; print('Registry and egress allowlist validated OK')"
+	uv run --no-project --with jsonschema python scripts/validate_registry.py
 
 lint: ## Run Ruff lint and format checks
-	uv run --no-project --with ruff ruff check api key-broker mock-server
-	uv run --no-project --with ruff ruff format --check api key-broker mock-server
+	uv run --no-project --with ruff ruff check api key-broker mock-server scripts tests
+	uv run --no-project --with ruff ruff format --check api key-broker mock-server scripts tests
 
 test: ## Run automated test suite
-	uv run --no-project --with pytest pytest tests
+	uv run --no-project --with pytest --with pytest-asyncio --with jsonschema pytest
 
 secret-scan: ## Scan repository for accidental secrets using gitleaks
 	gitleaks detect --source . --config .gitleaks.toml --verbose

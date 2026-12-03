@@ -4,11 +4,13 @@ on:
   pull_request:
     paths:
       - "registry/**"
+      - "scripts/validate_registry.py"
       - ".github/workflows/registry-validate.yml"
   push:
     branches: [develop, main]
     paths:
       - "registry/**"
+      - "scripts/validate_registry.py"
 
 permissions:
   contents: read
@@ -24,40 +26,8 @@ jobs:
           python-version: "3.12"
       - name: Install jsonschema
         run: pip install --no-cache-dir jsonschema
+      # Validates both JSON Schemas (Draft 2020-12), enforces https:// + egress allowlist
+      # membership for every base_url, blocks retired providers/hosts, rejects duplicate
+      # provider IDs, and checks feature-flag kill-switch coverage.
       - name: Validate models.json, egress-allowlist.json, and block retired hosts
-        run: |
-          python -c "
-          import json, pathlib, urllib.parse
-          from jsonschema import Draft202012Validator
-
-          root = pathlib.Path('registry')
-          models = json.loads((root / 'models.json').read_text(encoding='utf-8'))
-          models_schema = json.loads((root / 'schema/models.schema.json').read_text(encoding='utf-8'))
-          egress = json.loads((root / 'egress-allowlist.json').read_text(encoding='utf-8'))
-          egress_schema = json.loads((root / 'schema/egress-allowlist.schema.json').read_text(encoding='utf-8'))
-
-          Draft202012Validator(models_schema).validate(models)
-          Draft202012Validator(egress_schema).validate(egress)
-
-          allowed_hosts = {item['hostname'] for item in egress['allowed_hosts']}
-          blocked_hosts = {
-              host
-              for item in egress['blocked_retired_providers']
-              for host in item['blocked_hosts']
-          }
-          blocked_slugs = {'github-models', 'cerebras', 'huggingface-inference', 'hume-ai', 'sambanova', 'mistral'}
-
-          seen_ids = set()
-          for provider in models['providers']:
-              pid = provider['provider_id']
-              assert pid not in seen_ids, f'Duplicate provider_id: {pid}'
-              seen_ids.add(pid)
-              for b in blocked_slugs:
-                  assert b not in pid, f'Retired/excluded provider detected: {pid}'
-              parsed = urllib.parse.urlparse(provider['base_url'])
-              assert parsed.scheme == 'https', f'Non-HTTPS base_url: {provider[\"base_url\"]}'
-              assert parsed.hostname in allowed_hosts, f'Hostname {parsed.hostname} missing from egress-allowlist.json'
-              assert parsed.hostname not in blocked_hosts, f'Blocked retired hostname detected: {parsed.hostname}'
-
-          print(f'Validated {len(models[\"providers\"])} providers and {len(allowed_hosts)} allowlisted hosts.')
-          "
+        run: python scripts/validate_registry.py

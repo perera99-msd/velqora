@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import sys
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -12,11 +13,15 @@ def disable_core_dumps() -> bool:
 
     Returns True when POSIX RLIMIT_CORE=0 is applied, False on non-POSIX hosts (e.g. Windows).
     """
-    try:
-        import resource
+    if sys.platform == "win32":
+        # The `resource` module does not exist on Windows; containers always run on Linux.
+        return False
 
+    import resource
+
+    try:
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-    except (ImportError, AttributeError, ValueError, OSError):
+    except (ValueError, OSError):
         return False
     return True
 

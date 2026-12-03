@@ -36,13 +36,12 @@ jobs:
           python-version: "3.12"
       - name: Install pip-audit
         run: pip install --no-cache-dir pip-audit
-      - name: Audit Python service manifests when lockfiles exist
+      - name: Audit Python service dependencies (pyproject.toml)
         run: |
           for svc in api key-broker mock-server; do
-            echo "Checking $svc"
-            if [ -f "$svc/requirements.txt" ]; then
-              pip-audit -r "$svc/requirements.txt"
-            fi
+            echo "::group::pip-audit $svc"
+            pip-audit "./$svc"
+            echo "::endgroup::"
           done
 
   web-dependency-audit:
@@ -56,29 +55,29 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Run npm audit when lockfile exists
-        run: |
-          if [ -f package-lock.json ]; then
-            npm audit --audit-level=high
-          else
-            echo "Sprint 0 skeleton: package-lock.json will be generated in Sprint 1."
-          fi
+      - name: Run npm audit
+        run: npm audit --audit-level=high
 
   trivy-scan:
     name: Trivy Filesystem & Config Scan
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # Pinned to an immutable commit SHA (v0.35.0). Mutable tags of this action were
+      # force-pushed with malicious code in the March 2026 supply-chain incident
+      # (CVE-2026-33634), and pre-incident tags such as 0.28.0 no longer resolve.
       - name: Run Trivy vulnerability & misconfiguration scanner
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@57a97c7e7821a5776cebc9bb87c984fa69cba8f1 # v0.35.0
         with:
           scan-type: fs
           scan-ref: .
           format: sarif
           output: trivy-results.sarif
           severity: HIGH,CRITICAL
+      # SARIF upload requires GitHub Advanced Security on private repositories.
       - name: Upload Trivy SARIF report
         if: always()
+        continue-on-error: true
         uses: github/codeql-action/upload-sarif@v3
         with:
           sarif_file: trivy-results.sarif

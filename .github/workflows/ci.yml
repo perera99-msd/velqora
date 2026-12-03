@@ -25,31 +25,10 @@ jobs:
       - name: Install validation packages
         run: pip install --no-cache-dir jsonschema pyyaml openapi-spec-validator
       - name: Validate registry schemas & egress allowlist
-        run: |
-          python -c "
-          import json, pathlib, urllib.parse
-          from jsonschema import Draft202012Validator
-          root = pathlib.Path('registry')
-          models = json.loads((root / 'models.json').read_text(encoding='utf-8'))
-          models_schema = json.loads((root / 'schema/models.schema.json').read_text(encoding='utf-8'))
-          egress = json.loads((root / 'egress-allowlist.json').read_text(encoding='utf-8'))
-          egress_schema = json.loads((root / 'schema/egress-allowlist.schema.json').read_text(encoding='utf-8'))
-          Draft202012Validator(models_schema).validate(models)
-          Draft202012Validator(egress_schema).validate(egress)
-          allowed = {h['hostname'] for h in egress['allowed_hosts']}
-          for p in models['providers']:
-              u = urllib.parse.urlparse(p['base_url'])
-              assert u.scheme == 'https', f'Non-HTTPS base_url: {p[\"provider_id\"]}'
-              assert u.hostname in allowed, f'Host not in allowlist: {u.hostname}'
-          "
+        run: python scripts/validate_registry.py
       - name: Validate OpenAPI v1 specification
         run: |
-          python -c "
-          import yaml
-          from openapi_spec_validator import validate
-          spec = yaml.safe_load(open('docs/openapi/v1.yaml', encoding='utf-8'))
-          validate(spec)
-          "
+          python -c "import yaml; from openapi_spec_validator import validate; validate(yaml.safe_load(open('docs/openapi/v1.yaml', encoding='utf-8'))); print('OpenAPI 3.1 valid')"
 
   lint-python:
     name: Lint Python Services (Ruff)
@@ -59,12 +38,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Ruff
-        run: pip install --no-cache-dir ruff
+      - name: Install Ruff and test dependencies
+        run: pip install --no-cache-dir ruff pytest pytest-asyncio jsonschema
       - name: Run Ruff check and format check
         run: |
-          ruff check api key-broker mock-server
-          ruff format --check api key-broker mock-server
+          ruff check api key-broker mock-server scripts tests
+          ruff format --check api key-broker mock-server scripts tests
+      - name: Run pytest
+        run: pytest
 
   typecheck-web:
     name: Validate Web Workspace (Next.js)
@@ -77,10 +58,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Validate web manifests & TypeScript syntax
-        run: |
-          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8')); JSON.parse(require('fs').readFileSync('tsconfig.json','utf8')); console.log('Web manifests valid');"
-          if [ -f package-lock.json ]; then npm ci && npm run typecheck && npm run lint; fi
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: TypeScript typecheck
+        run: npm run typecheck
+      # ESLint (flat config) is introduced in Sprint 1 together with the first UI features.
 
   docker-build-check:
     name: Verify Service Docker Builds
