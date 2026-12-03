@@ -1,0 +1,95 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: velqora-postgres
+    environment:
+      POSTGRES_DB: velqora
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: CHANGE_ME_LOCAL_ONLY
+    ports:
+      - "5432:5432"
+    volumes:
+      - ./postgres/init-roles.sql:/docker-entrypoint-initdb.d/01-init-roles.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d velqora"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edge_net
+      - vault_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: velqora-redis
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - edge_net
+
+  mock-server:
+    build:
+      context: ../mock-server
+    container_name: velqora-mock-server
+    ports:
+      - "8090:8090"
+    networks:
+      - edge_net
+
+  key-broker:
+    build:
+      context: ../key-broker
+    container_name: velqora-key-broker
+    # Zone 4 invariant: NO host ports published; accessible strictly inside internal vault_net
+    expose:
+      - "8010"
+    environment:
+      APP_ENV: local
+      BROKER_DATABASE_URL: postgresql+asyncpg://velqora_broker:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
+      KEY_BROKER_INTERNAL_TOKEN: CHANGE_ME_LOCAL_ONLY
+      KEY_BROKER_KILL_SWITCH: "false"
+      KMS_KEY_URI: local-dev-kms://CHANGE_ME_LOCAL_ONLY
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - vault_net
+
+  api:
+    build:
+      context: ../api
+    container_name: velqora-api
+    ports:
+      - "8000:8000"
+    environment:
+      APP_ENV: local
+      DATABASE_URL: postgresql+asyncpg://velqora_app:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
+      REDIS_URL: redis://redis:6379/0
+      KEY_BROKER_URL: http://key-broker:8010
+      KEY_BROKER_INTERNAL_TOKEN: CHANGE_ME_LOCAL_ONLY
+      MOCK_PROVIDER_URL: http://mock-server:8090
+      REGISTRY_DIR: /registry
+    volumes:
+      - ../registry:/registry:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      key-broker:
+        condition: service_started
+    networks:
+      - edge_net
+      - vault_net
+
+networks:
+  edge_net:
+    driver: bridge
+  vault_net:
+    driver: bridge
+    internal: true

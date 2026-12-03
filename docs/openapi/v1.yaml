@@ -1,0 +1,811 @@
+openapi: "3.1.0"
+info:
+  title: VELQORA Gateway API
+  version: "1.0.0-sprint0"
+  description: >
+    Zero-Burn BYOK AI Gateway & Multi-Agent Workspace API contract.
+    Enforces write-only key vault semantics, strict key-to-host binding,
+    Auto Mode routing transparency, mid-stream recovery, and OpenAI-compatible
+    Virtual Gateway (/v1/chat/completions).
+servers:
+  - url: http://localhost:8000
+    description: Local Development Gateway
+  - url: https://api.velqora.invalid
+    description: Staging / Production Gateway Placeholder
+
+security:
+  - SessionCookie: []
+    CsrfHeader: []
+
+paths:
+  /health:
+    get:
+      summary: Gateway liveness & readiness health check
+      security: []
+      responses:
+        "200":
+          description: Service healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+
+  /v1/status/providers:
+    get:
+      summary: Public provider health & Canary status feed
+      security: []
+      responses:
+        "200":
+          description: Aggregated provider availability & latency status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [updated_at, providers]
+                properties:
+                  updated_at:
+                    type: string
+                    format: date-time
+                  providers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderStatus"
+
+  /v1/auth/session:
+    post:
+      summary: Create or verify user session (Turnstile protected)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, turnstile_token]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  format: password
+                turnstile_token:
+                  type: string
+      responses:
+        "200":
+          description: Session cookie issued alongside CSRF token
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id, csrf_token, mfa_required]
+                properties:
+                  user_id:
+                    type: string
+                    format: uuid
+                  csrf_token:
+                    type: string
+                  mfa_required:
+                    type: boolean
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/reauth:
+    post:
+      summary: Obtain short-lived step-up re-authentication token before key mutations
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method, assertion]
+              properties:
+                method:
+                  type: string
+                  enum: [password, passkey, totp]
+                assertion:
+                  type: string
+      responses:
+        "200":
+          description: Short-lived X-Reauth-Token issued (TTL <= 300s)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [reauth_token, expires_in_seconds]
+                properties:
+                  reauth_token:
+                    type: string
+                  expires_in_seconds:
+                    type: integer
+
+  /v1/keys:
+    get:
+      summary: List user's stored provider keys (write-only masked metadata ONLY)
+      responses:
+        "200":
+          description: Masked key summaries; plaintext is NEVER returned
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [keys]
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/VaultKeySummary"
+    post:
+      summary: Store an encrypted provider API key via isolated Key Broker
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateVaultKeyRequest"
+      responses:
+        "201":
+          description: Key encrypted with per-user DEK + AAD; returns masked summary only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultKeySummary"
+        "422":
+          description: SSRF, billing-cutoff acknowledgment, or schema validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/keys/{key_id}/test:
+    post:
+      summary: Rate-limited connectivity & auth check for a stored key
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Key verification result
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key_id, status, checked_at]
+                properties:
+                  key_id:
+                    type: string
+                    format: uuid
+                  status:
+                    type: string
+                    enum: [HEALTHY, COOLING_DOWN, EXHAUSTED, INVALID]
+                  checked_at:
+                    type: string
+                    format: date-time
+        "429":
+          description: Rate-limit exceeded on Test Key endpoint
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/keys/{key_id}:
+    delete:
+      summary: Delete a single stored API key
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Key deleted and audit-logged
+
+  /v1/keys/shred-all:
+    delete:
+      summary: One-click crypto-shredding of user's wrapped DEK and all keys
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      responses:
+        "200":
+          description: Wrapped DEK and encrypted key rows permanently destroyed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shredded, audit_event_id]
+                properties:
+                  shredded:
+                    type: boolean
+                  audit_event_id:
+                    type: string
+
+  /v1/registry/models:
+    get:
+      summary: Retrieve signed model registry catalog with provider term badges
+      responses:
+        "200":
+          description: Verified provider and model catalog
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [catalog_version, providers]
+                properties:
+                  catalog_version:
+                    type: string
+                  providers:
+                    type: array
+                    items:
+                      type: object
+
+  /v1/config/flags:
+    get:
+      summary: Retrieve active feature flags for agents and platform capabilities
+      responses:
+        "200":
+          description: Feature flags map
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [agents, platform, provider_kill_switches]
+                properties:
+                  agents:
+                    type: object
+                  platform:
+                    type: object
+                  provider_kill_switches:
+                    type: object
+
+  /v1/threads:
+    get:
+      summary: List user chat threads
+      responses:
+        "200":
+          description: User-scoped threads
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [threads]
+                properties:
+                  threads:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Thread"
+    post:
+      summary: Create a new agent chat thread
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agent_id]
+              properties:
+                agent_id:
+                  type: string
+                  enum:
+                    - general_chat
+                    - code_architect
+                    - image_studio
+                    - video_studio
+                    - data_analyst
+                    - deep_research_rag
+                    - voice_audio_studio
+                    - council_consensus
+                title:
+                  type: string
+                folder_id:
+                  type: string
+                  format: uuid
+      responses:
+        "201":
+          description: Thread created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Thread"
+
+  /v1/threads/{thread_id}/messages:
+    post:
+      summary: Stream an agent response via SSE (Auto Mode, Failover, Intent Redirection)
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "200":
+          description: >
+            Server-Sent Events stream emitting named events:
+            route_meta, failover, redirect, token, interrupted, done.
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "422":
+          description: Strict Compatibility Guard blocked an incompatible manual model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IncompatibleModelError"
+
+  /v1/messages/{message_id}/continue:
+    post:
+      summary: Continue an interrupted partial assistant message on next healthy model
+      parameters:
+        - name: message_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContinueMessageRequest"
+      responses:
+        "200":
+          description: Resumed SSE stream from preserved partial output
+          content:
+            text/event-stream:
+              schema:
+                type: string
+
+  /v1/studios/image:
+    post:
+      summary: Generate an image in Image Studio (private R2 asset output)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageJobRequest"
+      responses:
+        "202":
+          description: Image job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncJobStatus"
+
+  /v1/studios/video:
+    post:
+      summary: Enqueue an idempotent Video Studio job (or Storyboard Fallback)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoJobRequest"
+      responses:
+        "202":
+          description: Idempotent video job accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncJobStatus"
+
+  /v1/jobs/{job_id}:
+    get:
+      summary: Poll status for async Video, Image, ClamAV, or Sandbox jobs
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current async job state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncJobStatus"
+
+  /v1/files/upload:
+    post:
+      summary: Validate file metadata & issue private R2 quarantine upload slot for ClamAV scan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filename, content_type, byte_size, purpose]
+              properties:
+                filename:
+                  type: string
+                content_type:
+                  type: string
+                byte_size:
+                  type: integer
+                  minimum: 1
+                purpose:
+                  type: string
+                  enum: [rag_document, data_spreadsheet, audio_stt, chat_attachment]
+      responses:
+        "201":
+          description: Quarantine upload URL issued; file remains isolated until ClamAV passes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUploadInitResponse"
+
+  /v1/chat/completions:
+    post:
+      summary: OpenAI-compatible Virtual Developer Gateway using scoped vq_ virtual keys
+      security:
+        - VirtualGatewayBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OpenAIChatCompletionRequest"
+      responses:
+        "200":
+          description: Chat completion response or SSE stream
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OpenAIChatCompletionResponse"
+            text/event-stream:
+              schema:
+                type: string
+
+components:
+  securitySchemes:
+    SessionCookie:
+      type: apiKey
+      in: cookie
+      name: velqora_session
+    CsrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+    ReauthHeader:
+      type: apiKey
+      in: header
+      name: X-Reauth-Token
+    VirtualGatewayBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: vq_<scoped-token>
+
+  schemas:
+    HealthResponse:
+      type: object
+      required: [status, service, version, trust_zone]
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded]
+        service:
+          type: string
+        version:
+          type: string
+        trust_zone:
+          type: string
+
+    ErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, request_id]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+            request_id:
+              type: string
+
+    IncompatibleModelError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required:
+            - code
+            - message
+            - missing_capabilities
+            - compatible_models
+            - auto_mode_available
+          properties:
+            code:
+              type: string
+              const: INCOMPATIBLE_MODEL
+            message:
+              type: string
+            missing_capabilities:
+              type: array
+              items:
+                type: string
+            compatible_models:
+              type: array
+              items:
+                type: string
+            auto_mode_available:
+              type: boolean
+
+    ProviderStatus:
+      type: object
+      required: [provider_id, status, canary_latency_ms]
+      properties:
+        provider_id:
+          type: string
+        status:
+          type: string
+          enum: [operational, degraded, outage]
+        canary_latency_ms:
+          type: integer
+          nullable: true
+
+    VaultKeySummary:
+      type: object
+      required:
+        - key_id
+        - provider_id
+        - label
+        - masked_preview
+        - sha256_prefix
+        - status
+        - key_version
+        - created_at
+      properties:
+        key_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+        label:
+          type: string
+        masked_preview:
+          type: string
+          description: Last 4 characters only (e.g. ...9a2f)
+        sha256_prefix:
+          type: string
+        status:
+          type: string
+          enum: [HEALTHY, COOLING_DOWN, EXHAUSTED, INVALID]
+        key_version:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+
+    CreateVaultKeyRequest:
+      type: object
+      required: [provider_id, label, api_key]
+      properties:
+        provider_id:
+          type: string
+        label:
+          type: string
+          minLength: 1
+          maxLength: 64
+        api_key:
+          type: string
+          format: password
+          minLength: 8
+        custom_base_url:
+          type: string
+          format: uri
+        billing_cutoff_acknowledged:
+          type: boolean
+          default: false
+
+    Thread:
+      type: object
+      required: [thread_id, agent_id, title, created_at]
+      properties:
+        thread_id:
+          type: string
+          format: uuid
+        agent_id:
+          type: string
+        title:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    SendMessageRequest:
+      type: object
+      required: [content, mode]
+      properties:
+        content:
+          type: string
+          minLength: 1
+        mode:
+          type: string
+          enum: [auto, manual]
+        provider_id:
+          type: string
+          nullable: true
+        model_id:
+          type: string
+          nullable: true
+        privacy_shield:
+          type: boolean
+          default: true
+        allow_paid_escalation:
+          type: boolean
+          default: false
+        attachment_file_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    ContinueMessageRequest:
+      type: object
+      properties:
+        preferred_provider_id:
+          type: string
+          nullable: true
+        preferred_model_id:
+          type: string
+          nullable: true
+
+    ImageJobRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+        enhance_prompt:
+          type: boolean
+          default: true
+        aspect_ratio:
+          type: string
+          enum: ["1:1", "16:9", "9:16", "4:3"]
+          default: "1:1"
+        style:
+          type: string
+        mode:
+          type: string
+          enum: [auto, manual]
+          default: auto
+        model_id:
+          type: string
+          nullable: true
+
+    VideoJobRequest:
+      type: object
+      required: [prompt, idempotency_key]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+        idempotency_key:
+          type: string
+          minLength: 8
+        allow_storyboard_fallback:
+          type: boolean
+          default: true
+        mode:
+          type: string
+          enum: [auto, manual]
+          default: auto
+
+    AsyncJobStatus:
+      type: object
+      required: [job_id, kind, status]
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum: [image, video, storyboard_fallback, clamav_scan, sandbox_exec]
+        status:
+          type: string
+          enum: [queued, running, completed, failed]
+        progress_pct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        signed_asset_url:
+          type: string
+          format: uri
+          nullable: true
+        error_code:
+          type: string
+          nullable: true
+
+    FileUploadInitResponse:
+      type: object
+      required: [file_id, upload_url, quarantine_status, expires_in_seconds]
+      properties:
+        file_id:
+          type: string
+          format: uuid
+        upload_url:
+          type: string
+          format: uri
+        quarantine_status:
+          type: string
+          enum: [awaiting_upload, scanning, clean, infected_deleted]
+        expires_in_seconds:
+          type: integer
+
+    OpenAIChatCompletionRequest:
+      type: object
+      required: [model, messages]
+      properties:
+        model:
+          type: string
+        messages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [role, content]
+            properties:
+              role:
+                type: string
+                enum: [system, user, assistant, tool]
+              content:
+                type: string
+        stream:
+          type: boolean
+          default: false
+        temperature:
+          type: number
+          minimum: 0
+          maximum: 2
+
+    OpenAIChatCompletionResponse:
+      type: object
+      required: [id, object, model, choices]
+      properties:
+        id:
+          type: string
+        object:
+          type: string
+          const: chat.completion
+        model:
+          type: string
+        choices:
+          type: array
+          items:
+            type: object

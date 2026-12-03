@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+# Future Staging/Prod Cloud Deployments MUST use OIDC federation (zero static secrets):
+# permissions:
+#   id-token: write
+#   contents: read
+permissions:
+  contents: read
+
+jobs:
+  validate-contracts-and-registry:
+    name: Validate Registry & OpenAPI v1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install validation packages
+        run: pip install --no-cache-dir jsonschema pyyaml openapi-spec-validator
+      - name: Validate registry schemas & egress allowlist
+        run: |
+          python -c "
+          import json, pathlib, urllib.parse
+          from jsonschema import Draft202012Validator
+          root = pathlib.Path('registry')
+          models = json.loads((root / 'models.json').read_text(encoding='utf-8'))
+          models_schema = json.loads((root / 'schema/models.schema.json').read_text(encoding='utf-8'))
+          egress = json.loads((root / 'egress-allowlist.json').read_text(encoding='utf-8'))
+          egress_schema = json.loads((root / 'schema/egress-allowlist.schema.json').read_text(encoding='utf-8'))
+          Draft202012Validator(models_schema).validate(models)
+          Draft202012Validator(egress_schema).validate(egress)
+          allowed = {h['hostname'] for h in egress['allowed_hosts']}
+          for p in models['providers']:
+              u = urllib.parse.urlparse(p['base_url'])
+              assert u.scheme == 'https', f'Non-HTTPS base_url: {p[\"provider_id\"]}'
+              assert u.hostname in allowed, f'Host not in allowlist: {u.hostname}'
+          "
+      - name: Validate OpenAPI v1 specification
+        run: |
+          python -c "
+          import yaml
+          from openapi_spec_validator import validate
+          spec = yaml.safe_load(open('docs/openapi/v1.yaml', encoding='utf-8'))
+          validate(spec)
+          "
+
+  lint-python:
+    name: Lint Python Services (Ruff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Ruff
+        run: pip install --no-cache-dir ruff
+      - name: Run Ruff check and format check
+        run: |
+          ruff check api key-broker mock-server
+          ruff format --check api key-broker mock-server
+
+  typecheck-web:
+    name: Validate Web Workspace (Next.js)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Validate web manifests & TypeScript syntax
+        run: |
+          node -e "JSON.parse(require('fs').readFileSync('package.json','utf8')); JSON.parse(require('fs').readFileSync('tsconfig.json','utf8')); console.log('Web manifests valid');"
+          if [ -f package-lock.json ]; then npm ci && npm run typecheck && npm run lint; fi
+
+  docker-build-check:
+    name: Verify Service Docker Builds
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api, key-broker, mock-server, web]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build container image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./${{ matrix.service }}
+          push: false
+          tags: velqora-${{ matrix.service }}:ci
