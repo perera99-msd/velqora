@@ -1,0 +1,151 @@
+# VELQORA — System Architecture Specification
+
+> **Document Owner:** Track 1 (Security & Infra) + Track 2 (Gateway & Agents)
+> **Source of Truth:** `docs/reference/VELQORA-Master-Architecture-and-Sprint-Roadmap.pdf`
+
+---
+
+## 1. Five Strict Trust Zones
+
+VELQORA is segmented into five strict trust zones so a compromise in any single layer cannot expose user API keys or cross-tenant data:
+
+```mermaid
+flowchart TB
+  subgraph Z1["Zone 1: Public Web & Edge (web/)"]
+    Browser["User Browser / Mobile"] --> CDN["WAF / CDN + Turnstile"]
+    CDN --> NextJS["Next.js 15 App (CSP, CSRF, httpOnly Session Cookies)"]
+  end
+
+  subgraph Z2["Zone 2: Untrusted Artifact Origin"]
+    Iframe["usercontent.<domain> Sandboxed iframe (No Cookies / No Parent DOM)"]
+  end
+
+  subgraph Z3["Zone 3: Core Application & Gateway (api/)"]
+    Gateway["FastAPI Gateway + LangGraph Agents + Auto Mode Router"]
+    Redis[("Redis: RPM/RPD Buckets, Cooldowns, Job Queues")]
+    PGApp[("Neon PostgreSQL (app schema + pgvector + RLS)")]
+    R2[("Cloudflare R2 (Private Buckets + Quarantine)")]
+  end
+
+  subgraph Z4["Zone 4: Isolated Key Broker (key-broker/)"]
+    Broker["Internal-Only Key Broker (No Public Ingress, RLIMIT_CORE=0)"]
+    PGVault[("PostgreSQL (vault schema: Wrapped DEKs + AAD Ciphertext)")]
+    KMS["Cloud KMS (Non-Exportable Root Key)"]
+  end
+
+  subgraph Z5["Zone 5: Untrusted Execution & Scanning"]
+    Sandbox["gVisor / Firecracker Sandbox (--network=none, Read-Only FS)"]
+    ClamAV["Isolated ClamAV Malware Scanner"]
+  end
+
+  Browser -->|"HTTPS"| NextJS
+  Browser -->|"Isolated Preview"| Iframe
+  NextJS -->|"Session + CSRF + SSE"| Gateway
+  Gateway --> Redis
+  Gateway --> PGApp
+  Gateway --> R2
+  Gateway -->|"Internal vault_net (mTLS/HMAC Token, Single Unwrap)"| Broker
+  Broker --> PGVault
+  Broker -->|"IAM Wrap/Unwrap"| KMS
+  Gateway -->|"Job Dispatch (Zero Secrets)"| Sandbox
+  R2 -->|"Quarantine Scan"| ClamAV
+  Gateway -->|"Key-to-Host + Egress Allowlist"| Providers["External AI Providers (Tiers 1-4 & Overflow)"]
+```
+
+---
+
+## 2. End-to-End Request Lifecycle (Chat & Auto Mode)
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant U as Browser (Zone 1)
+  participant A as FastAPI Gateway (Zone 3)
+  participant R as Redis Circuit Breaker
+  participant K as Key Broker (Zone 4)
+  participant P as Upstream AI Provider
+
+  U->>A: POST /v1/threads/{id}/messages (Cookie + CSRF)
+  A->>A: Stage 1: Profile task (agent tags, tokens, attachments, Privacy Shield)
+  A->>R: Check user key cooldown/exhaustion state
+  A->>A: Stage 2 & 3: Eligibility Filter + Weighted Auto Mode Scoring
+  A->>K: POST /internal/unwrap (user_id, provider_id, key_id)
+  K->>K: Verify KMS DEK + AES-256-GCM AAD + Decrypt-rate check
+  K-->>A: Ephemeral plaintext key (in-memory only, 1 call)
+  A->>A: Assert Key-to-Host binding & egress allowlist
+  A->>P: Outbound HTTPS streaming request (TTFT timeout 15s / 35s Z.ai)
+  alt Pre-Stream Failure (429 / 5xx / 401 / Timeout)
+    P-->>A: Error before first token
+    A->>R: Transition state (COOLING_DOWN / EXHAUSTED / INVALID)
+    A->>A: Promote Candidate #2 -> #3 (up to max hops) & emit failover event
+  else Stream Success
+    P-->>A: SSE tokens
+    A-->>U: SSE route_meta + token chunks + done
+  else Mid-Stream Interruption
+    P--xA: Connection drop / mid-stream error after N tokens
+    A->>A: Persist partial message (status="interrupted", provider_error_code)
+    A-->>U: SSE interrupted event (preserves partial tokens + recovery buttons)
+  end
+```
+
+---
+
+## 3. Auto Mode — 4-Stage Routing Algorithm
+
+1. **Stage 1 — Task Profiling:** Inspect active agent required capability tags, estimated prompt token count, attachment modalities (`vision_in`, audio, tabular, documents), and user `privacy_shield` toggle.
+2. **Stage 2 — Eligibility Filtering:** Filter user's healthy keys against signed `registry/models.json`:
+   - Must satisfy **all** required capability tags.
+   - When **Privacy Shield** is ON, strictly exclude training-enabled free endpoints (e.g., Google AI Studio outside EEA/UK/CH) and route exclusively to zero-training providers (Groq, Cloudflare, Z.ai, or Paid keys).
+   - Exclude models/keys in Redis `COOLING_DOWN`, `EXHAUSTED`, or `INVALID` states.
+   - Exclude Tier 4 Paid keys unless **Allow Paid Escalation** is explicitly enabled.
+3. **Stage 3 — Weighted Scoring:** Rank eligible candidates using:
+
+   $$\text{Score} = (0.45 \times \text{TaskFit}) + (0.25 \times \text{QuotaHeadroom}) + (0.20 \times \text{SpeedScore}) + (0.10 \times \text{ReliabilityRate})$$
+
+4. **Stage 4 — Execution Transparency:** Emit an SSE `route_meta` event rendered as a UI metadata pill on every response:
+   `Auto -> Groq / gpt-oss-120b • 1.1s • Free • Zero-Training`.
+
+---
+
+## 4. Redis Circuit Breaker & Pre-Stream Failover
+
+```mermaid
+stateDiagram-v2
+  [*] --> HEALTHY
+  HEALTHY --> COOLING_DOWN: HTTP 429 (RPM/TPM) -> TTL Retry-After or 60s
+  HEALTHY --> EXHAUSTED: HTTP 429 (RPD/Neurons) -> TTL until UTC/PT reset
+  HEALTHY --> INVALID: HTTP 401/403 -> Zero retry loops + Settings warning badge
+  COOLING_DOWN --> HEALTHY: Cooldown TTL expires
+  EXHAUSTED --> HEALTHY: Daily quota reset boundary reached
+  INVALID --> HEALTHY: User replaces/re-verifies key in Key Vault
+```
+
+- **Failure Triggers:** HTTP `429`, `5xx`, `401`/`403`, connect/TTFT timeouts (`15s` standard, `35s` for Z.ai), or provider-specific error JSON payloads embedded inside HTTP `200` streams (e.g., OpenRouter SSE error frames).
+- **Pre-Stream Transparent Rerouting:** If failure occurs before the first token reaches the client, the Gateway promotes `Candidate #2 -> Candidate #3` (up to agent `max_hops`), records the failover metric, and emits an SSE `failover` event shown as a non-blocking toast.
+
+---
+
+## 5. Defined Mid-Stream Failure Recovery
+
+If an upstream provider drops the stream or emits an error *after* partial tokens have already streamed:
+
+1. **Preserve Partial Output:** Never discard streamed tokens. Persist the partial assistant message with `status = "interrupted"` and `provider_error_code`.
+2. **Inline Recovery Banner:** Emit an SSE `interrupted` event so the UI renders an explicit banner below the partial text (e.g., *"Stream interrupted by OpenRouter timeout at 640 tokens"*).
+3. **One-Click Recovery Actions:**
+   - **Continue with Another Model:** Calls `POST /v1/messages/{message_id}/continue`, sending the conversation + partial output to the next healthy failover candidate with a seamless continuation prompt.
+   - **Retry from Scratch:** Re-runs the original user prompt on the next healthy candidate.
+
+---
+
+## 6. Strict Compatibility Guard & Virtual `/v1` Gateway
+
+- **Manual Mode Guard:** Manual model pickers disable incompatible models with explanatory tooltips. If a user forces an incompatible model (e.g., text-only LLM in Image Studio or non-vision model with an image attachment), the Gateway rejects execution **before** any external HTTP call with structured `422 INCOMPATIBLE_MODEL` metadata listing missing capabilities and compatible alternatives.
+- **Virtual Developer Gateway (`/v1/chat/completions`):** Accepts scoped Hub Virtual API Keys (`Authorization: Bearer vq_<scoped-token>`) so external IDEs, CLI tools, and scripts inherit VELQORA's Auto Mode routing, failover, and Privacy Shield protections.
+
+---
+
+## 7. Observability, Async Reliability & Recovery Objectives
+
+- **Telemetry:** Structured JSON logs (auto-redacted), OpenTelemetry traces (`Web -> Gateway -> Key Broker`), and Prometheus metrics (`ttft_ms`, `tokens_per_sec`, `failover_rate`, `429_rate_by_provider`, `key_broker_decrypt_rate`).
+- **Async Video Queue Reliability:** Client-generated idempotency keys, bounded exponential polling retries, hard max-duration timeouts, periodic orphaned-job sweeper, and R2 TTL lifecycle expiration.
+- **Disaster Recovery Targets:** **RPO <= 15 minutes** (Neon PostgreSQL PITR + encrypted backups) and **RTO <= 2 hours**, validated by quarterly restore drills in an isolated verification environment.

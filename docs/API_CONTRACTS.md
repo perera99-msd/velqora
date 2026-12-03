@@ -1,0 +1,61 @@
+# VELQORA — API Contracts & Streaming Protocol
+
+> **Authoritative Machine Contract:** [`docs/openapi/v1.yaml`](openapi/v1.yaml) (OpenAPI 3.1.0)
+> **Rule:** Update `docs/openapi/v1.yaml` FIRST before altering backend routes (`api/`) or frontend clients (`web/`).
+
+---
+
+## 1. Authentication, CSRF & Step-Up Re-Auth Headers
+
+| Surface | Mechanism | Required Headers |
+| :--- | :--- | :--- |
+| **Web Workspace (`/v1/auth/*`, `/v1/keys/*`, `/v1/threads/*`, `/v1/studios/*`, `/v1/files/*`)** | `httpOnly`, `Secure`, `SameSite=Lax` session cookie | `X-CSRF-Token` on state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) |
+| **Vault Mutations (`POST /v1/keys`, `DELETE /v1/keys/*`)** | Step-up re-authentication (password, passkey, or OTP) | `X-CSRF-Token` + short-lived `X-Reauth-Token` |
+| **Virtual Developer Gateway (`/v1/chat/completions`)** | Scoped Hub Virtual API Key | `Authorization: Bearer vq_<scoped-token>` |
+
+---
+
+## 2. Write-Only Key Vault Guarantees
+
+- `GET /v1/keys` and `POST /v1/keys` return **only** `key_id`, `provider_id`, `label`, `masked_preview` (last 4 chars, e.g., `...9a2f`), `sha256_prefix` (first 12 hex chars of key hash), `status` (`HEALTHY` | `COOLING_DOWN` | `EXHAUSTED` | `INVALID`), `key_version`, and timestamps.
+- Plaintext keys are **never** returned in any response body.
+
+---
+
+## 3. Chat SSE Event Protocol (`POST /v1/threads/{thread_id}/messages`)
+
+Responses stream with `Content-Type: text/event-stream; charset=utf-8`:
+
+| SSE `event` | Payload Fields | Purpose |
+| :--- | :--- | :--- |
+| `route_meta` | `provider_id`, `model_id`, `mode` (`auto`\|`manual`), `tier`, `zero_training`, `ttft_ms`, `message_id` | Drives UI transparency pill (`Auto -> Groq / gpt-oss-120b • 1.1s • Free • Zero-Training`) |
+| `failover` | `from_provider`, `to_provider`, `reason_code`, `hop` | Non-blocking toast when pre-stream failover promotes Candidate #2/#3 |
+| `redirect` | `target_agent`, `inline_card`, `missing_key_provider` | Sub-150ms General Chat intent delegation or Missing-Key setup prompt |
+| `token` | `delta`, `index` | Incremental assistant output token |
+| `interrupted` | `message_id`, `status: "interrupted"`, `provider_error_code`, `tokens_received`, `can_continue: true` | Mid-stream interruption preserving partial output + triggering Recovery Banner |
+| `done` | `message_id`, `usage`, `finish_reason` | Normal stream completion |
+
+---
+
+## 4. Mid-Stream Recovery (`POST /v1/messages/{message_id}/continue`)
+
+- Accepts `{ "preferred_model": null | "provider/model" }` and streams the same SSE protocol, feeding the original prompt + preserved partial assistant output to the next healthy failover candidate.
+
+---
+
+## 5. Structured Error Envelope & Compatibility Guard
+
+All non-2xx JSON errors follow a uniform structure:
+
+```json
+{
+  "error": {
+    "code": "INCOMPATIBLE_MODEL",
+    "message": "Selected model lacks required capability: image_gen.",
+    "missing_capabilities": ["image_gen"],
+    "compatible_models": ["cloudflare-workers-ai/@cf/black-forest-labs/flux-1-schnell"],
+    "auto_mode_available": true,
+    "request_id": "req_01J..."
+  }
+}
+```
