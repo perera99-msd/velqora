@@ -30,10 +30,16 @@ BEGIN
 END
 $$;
 
--- Migrator owns schemas during Alembic runs (and needs CREATE on public in PG15+ for alembic_version)
+-- Migrator owns schemas during Alembic runs (needs CREATE on public in PG15+ for alembic_version
+-- and CREATE on the database so CREATE SCHEMA IF NOT EXISTS succeeds in PG16).
 ALTER SCHEMA app OWNER TO velqora_migrator;
 ALTER SCHEMA vault OWNER TO velqora_migrator;
 GRANT USAGE, CREATE ON SCHEMA public TO velqora_migrator;
+DO $$
+BEGIN
+  EXECUTE format('GRANT CREATE ON DATABASE %I TO velqora_migrator', current_database());
+END
+$$;
 
 -- Web / API gateway role: full access to app schema, metadata-only SELECT on vault (granted per-table in Alembic)
 GRANT USAGE ON SCHEMA app TO web_role, velqora_app;

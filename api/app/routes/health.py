@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from app.core.config import settings
-from app.core.feature_flags import load_feature_flags
+from ..core.config import settings
+from ..core.feature_flags import load_feature_flags
 
 router = APIRouter()
 

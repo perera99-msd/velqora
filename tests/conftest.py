@@ -8,18 +8,23 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
-
-if TYPE_CHECKING:
-    from app.core.config import KeyRef
+from cryptography.hazmat.primitives.serialization import (
+    Encoding,
+    NoEncryption,
+    PrivateFormat,
+    PublicFormat,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = REPO_ROOT / "scripts"
 KEY_BROKER_DIR = REPO_ROOT / "key-broker"
 
-for p in (str(SCRIPTS_DIR), str(KEY_BROKER_DIR)):
+for p in (str(REPO_ROOT), str(SCRIPTS_DIR), str(KEY_BROKER_DIR)):
     if p not in sys.path:
         sys.path.insert(0, p)
+
+if TYPE_CHECKING:
+    from app.core.config import KeyRef
 
 
 class StubLocalKms:
@@ -51,3 +56,12 @@ def generate_ed25519_pair() -> tuple[Ed25519PrivateKey, str]:
     )
     pub_b64 = base64.urlsafe_b64encode(pub_raw).rstrip(b"=").decode("ascii")
     return priv, pub_b64
+
+
+def export_ed25519_private_b64(priv: Ed25519PrivateKey) -> str:
+    raw = priv.private_bytes(
+        encoding=Encoding.Raw,
+        format=PrivateFormat.Raw,
+        encryption_algorithm=NoEncryption(),
+    )
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")

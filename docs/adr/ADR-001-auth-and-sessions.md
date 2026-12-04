@@ -1,6 +1,6 @@
 # ADR-001: Authentication Provider, Sessions, MFA & Step-Up Re-Auth
 
-- **Status:** `Proposed — Ready for Team Sign-Off`
+- **Status:** `Superseded by` [ADR-001-auth-sessions](ADR-001-auth-sessions.md) (`Sprint 1 Part A` — FastAPI-native opaque sessions, Argon2id, `pyotp`, `py_webauthn`, Turnstile)
 - **Track Owners:** Track 1 (Security & Vault) & Track 3 (Web Workspace)
 - **Sprint Target:** Sprint 1 (`S1-01`)
 
