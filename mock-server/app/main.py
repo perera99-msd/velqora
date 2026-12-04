@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import time
 import uuid
@@ -11,7 +12,7 @@ from typing import Any
 
 from fastapi import FastAPI, Header, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 app = FastAPI(title="VELQORA Mock Provider Server", version="0.1.0-sprint0")
 
@@ -202,4 +203,156 @@ async def chat_completions(
             ],
             "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17},
         },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Internal Key Broker contract stub routes (synced with docs/openapi/v1.yaml)
+# ---------------------------------------------------------------------------
+_MOCK_KEYS: dict[str, dict[str, str]] = {}
+
+
+class MockInternalStoreRequest(BaseModel):
+    user_id: str
+    provider_id: str
+    plaintext: str = Field(min_length=8)
+
+
+class MockInternalReplaceRequest(BaseModel):
+    user_id: str
+    key_id: str
+    plaintext: str = Field(min_length=8)
+
+
+class MockInternalUnwrapRequest(BaseModel):
+    user_id: str
+    key_id: str
+    provider_id: str
+
+
+class MockInternalDeleteRequest(BaseModel):
+    user_id: str
+    key_id: str
+
+
+def _require_bearer_auth(authorization: str | None) -> JSONResponse | None:
+    if not authorization or not authorization.startswith("Bearer "):
+        return JSONResponse(
+            status_code=401,
+            content={"error": {"code": "UNAUTHORIZED", "message": "Unauthorized"}},
+        )
+    return None
+
+
+@app.post("/internal/v1/keys/store", status_code=201)
+async def mock_internal_store(
+    body: MockInternalStoreRequest,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    key_id = str(uuid.uuid4())
+    _MOCK_KEYS[key_id] = {
+        "user_id": body.user_id,
+        "provider_id": body.provider_id,
+        "plaintext": body.plaintext,
+    }
+    return JSONResponse(
+        status_code=201,
+        content={
+            "key_id": key_id,
+            "masked_preview": f"...{body.plaintext[-4:]}",
+            "fingerprint": hashlib.sha256(body.plaintext.encode("utf-8")).hexdigest()[:16],
+            "key_version": 1,
+            "dek_version": 1,
+        },
+    )
+
+
+@app.post("/internal/v1/keys/replace")
+async def mock_internal_replace(
+    body: MockInternalReplaceRequest,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    rec = _MOCK_KEYS.get(body.key_id)
+    if rec is None or rec["user_id"] != body.user_id:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "NOT_FOUND", "message": "Key not found"}},
+        )
+    rec["plaintext"] = body.plaintext
+    return JSONResponse(
+        status_code=200,
+        content={
+            "key_id": body.key_id,
+            "masked_preview": f"...{body.plaintext[-4:]}",
+            "fingerprint": hashlib.sha256(body.plaintext.encode("utf-8")).hexdigest()[:16],
+            "key_version": 1,
+            "dek_version": 1,
+        },
+    )
+
+
+@app.post("/internal/v1/keys/unwrap-for-call")
+async def mock_internal_unwrap(
+    body: MockInternalUnwrapRequest,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    rec = _MOCK_KEYS.get(body.key_id)
+    if rec is None or rec["user_id"] != body.user_id:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "NOT_FOUND", "message": "Key not found"}},
+        )
+    if rec["provider_id"] != body.provider_id:
+        return JSONResponse(
+            status_code=403,
+            content={"error": {"code": "PROVIDER_MISMATCH", "message": "Provider mismatch"}},
+        )
+    return JSONResponse(
+        status_code=200,
+        content={
+            "key_id": body.key_id,
+            "provider_id": rec["provider_id"],
+            "plaintext": rec["plaintext"],
+            "key_version": 1,
+            "dek_version": 1,
+        },
+    )
+
+
+@app.post("/internal/v1/keys/delete")
+async def mock_internal_delete(
+    body: MockInternalDeleteRequest,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    rec = _MOCK_KEYS.get(body.key_id)
+    if rec is None or rec["user_id"] != body.user_id:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "NOT_FOUND", "message": "Key not found"}},
+        )
+    _MOCK_KEYS.pop(body.key_id, None)
+    return JSONResponse(status_code=200, content={"key_id": body.key_id, "deleted": True})
+
+
+@app.post("/internal/v1/users/{user_id}/shred")
+async def mock_internal_shred(
+    user_id: str,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    to_delete = [k for k, v in _MOCK_KEYS.items() if v["user_id"] == user_id]
+    for k in to_delete:
+        _MOCK_KEYS.pop(k, None)
+    return JSONResponse(
+        status_code=200,
+        content={"user_id": user_id, "shredded": True, "deleted_keys_count": len(to_delete)},
     )

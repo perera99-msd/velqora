@@ -39,12 +39,69 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Ruff and test dependencies
-        run: pip install --no-cache-dir ruff pytest pytest-asyncio jsonschema
+        run: pip install --no-cache-dir ruff pytest pytest-asyncio jsonschema fastapi httpx pydantic-settings cryptography boto3 redis "sqlalchemy[asyncio]" asyncpg
       - name: Run Ruff check and format check
         run: |
           ruff check api key-broker mock-server scripts tests
           ruff format --check api key-broker mock-server scripts tests
-      - name: Run pytest
+      - name: Run unit, security, and mock contract tests
+        run: pytest
+
+  integration-key-broker:
+    name: Integration (Postgres RLS + Redis + local-kms)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: velqora
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: CHANGE_ME_LOCAL_ONLY
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d velqora"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      local-kms:
+        image: nsmithuk/local-kms:latest
+        ports:
+          - 8080:8080
+        env:
+          PORT: "8080"
+          KMS_REGION: us-east-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install PostgreSQL client & Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
+          pip install --no-cache-dir alembic psycopg2-binary fastapi httpx pydantic-settings cryptography boto3 redis "sqlalchemy[asyncio]" asyncpg pytest pytest-asyncio jsonschema
+      - name: Bootstrap roles & verify reversible Alembic migration
+        env:
+          PGPASSWORD: CHANGE_ME_LOCAL_ONLY
+          MIGRATOR_DATABASE_URL: postgresql://velqora_migrator:CHANGE_ME_LOCAL_ONLY@localhost:5432/velqora
+        run: |
+          psql -h localhost -U postgres -d velqora -f infra/postgres/init-roles.sql
+          cd api
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+      - name: Run full pytest suite with mandatory live Postgres + local-kms + Redis checks
+        env:
+          REQUIRE_POSTGRES_TESTS: "1"
         run: pytest
 
   typecheck-web:

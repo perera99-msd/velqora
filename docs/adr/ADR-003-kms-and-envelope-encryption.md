@@ -1,6 +1,6 @@
 # ADR-003: Cloud KMS Vendor Selection & Zero-Trust Envelope Encryption Spec
 
-- **Status:** `Proposed — Ready for Team Sign-Off`
+- **Status:** `Accepted` (Vendor locked to AWS KMS + `nsmithuk/local-kms` in [ADR-003-kms-vendor](ADR-003-kms-vendor.md))
 - **Track Owner:** Track 1 (Security, Vault & Infrastructure)
 - **Sprint Target:** Sprint 1 (`S1-02`)
 
