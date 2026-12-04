@@ -13,6 +13,7 @@ from ..core.config import GatewaySettings
 from ..core.csrf import mint_csrf_token
 from ..core.email import EmailProvider
 from ..core.passwords import PasswordService, hash_token
+from ..core.provider_tester import ProviderTester
 from ..core.rate_limit import AuthRateLimiter
 from ..core.turnstile import TurnstileVerifier
 from ..core.webauthn_service import WebAuthnService
@@ -65,6 +66,16 @@ def get_broker_client(request: Request) -> BrokerClient:
 def get_webauthn(request: Request) -> WebAuthnService:
     svc: WebAuthnService = request.app.state.webauthn_service
     return svc
+
+
+def get_provider_tester(request: Request) -> ProviderTester:
+    tester: ProviderTester = request.app.state.provider_tester
+    return tester
+
+
+def get_key_test_rate_limiter(request: Request) -> AuthRateLimiter:
+    limiter: AuthRateLimiter = request.app.state.key_test_rate_limiter
+    return limiter
 
 
 def set_session_cookies(

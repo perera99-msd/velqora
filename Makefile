@@ -39,6 +39,7 @@ ci-local: ## Run the exact local CI verification commands (mirrors .github/workf
 	uv run --no-project --with-requirements requirements-ci.txt python -c "import yaml; from openapi_spec_validator import validate; validate(yaml.safe_load(open('docs/openapi/v1.yaml', encoding='utf-8'))); print('OpenAPI 3.1 valid')"
 	uv run --no-project --with-requirements requirements-ci.txt ruff check api key-broker mock-server scripts tests
 	uv run --no-project --with-requirements requirements-ci.txt ruff format --check api key-broker mock-server scripts tests
+	uv run --no-project --with-requirements requirements-ci.txt pytest -v tests/security/test_secret_leak.py
 	uv run --no-project --with-requirements requirements-ci.txt pytest
 	cd web && npm run typecheck
 

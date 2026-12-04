@@ -14,10 +14,11 @@ from fastapi.responses import JSONResponse
 from .core.broker_client import BrokerClient
 from .core.config import GatewaySettings, settings
 from .core.email import ConsoleEmailProvider, EmailProvider, MailpitEmailProvider
-from .core.logging import configure_logging
+from .core.logging import RequestLoggingMiddleware, configure_logging, redact_string
 from .core.middleware import SecurityHeadersAndCsrfMiddleware
 from .core.passwords import PasswordService
-from .core.rate_limit import AuthRateLimiter, RedisAuthRateLimiter
+from .core.provider_tester import HttpProviderTester, ProviderTester
+from .core.rate_limit import AuthRateLimiter, InMemoryAuthRateLimiter, RedisAuthRateLimiter
 from .core.turnstile import CloudflareTurnstileVerifier, MockTurnstileVerifier, TurnstileVerifier
 from .core.webauthn_service import (
     ChallengeStore,
@@ -42,6 +43,8 @@ def create_app(
     broker_client: BrokerClient | None = None,
     challenge_store: ChallengeStore | None = None,
     password_service: PasswordService | None = None,
+    provider_tester: ProviderTester | None = None,
+    key_test_rate_limiter: AuthRateLimiter | None = None,
 ) -> FastAPI:
     """Construct Zone 3 Core Gateway app with optional test dependency overrides."""
     active_cfg = cfg or settings
@@ -59,7 +62,16 @@ def create_app(
 
         active_limiter = rate_limiter
         active_challenges = challenge_store
-        if active_limiter is None or active_challenges is None:
+        active_key_test_limiter = key_test_rate_limiter
+        if active_key_test_limiter is None and isinstance(active_limiter, InMemoryAuthRateLimiter):
+            active_key_test_limiter = InMemoryAuthRateLimiter(
+                window_seconds=active_cfg.key_test_rate_limit_window_seconds,
+                ip_max=active_cfg.key_test_rate_limit_ip_max,
+                account_max=active_cfg.key_test_rate_limit_user_max,
+                lockout_threshold=9999,
+                lockout_base_seconds=1,
+            )
+        if active_limiter is None or active_challenges is None or active_key_test_limiter is None:
             owned_redis = aioredis.from_url(active_cfg.redis_url, decode_responses=True)
             if active_limiter is None:
                 active_limiter = RedisAuthRateLimiter(
@@ -72,6 +84,15 @@ def create_app(
                 )
             if active_challenges is None:
                 active_challenges = RedisChallengeStore(owned_redis)
+            if active_key_test_limiter is None:
+                active_key_test_limiter = RedisAuthRateLimiter(
+                    owned_redis,
+                    window_seconds=active_cfg.key_test_rate_limit_window_seconds,
+                    ip_max=active_cfg.key_test_rate_limit_ip_max,
+                    account_max=active_cfg.key_test_rate_limit_user_max,
+                    lockout_threshold=9999,
+                    lockout_base_seconds=1,
+                )
 
         active_turnstile = turnstile
         if active_turnstile is None:
@@ -98,13 +119,21 @@ def create_app(
             base_url=active_cfg.key_broker_url,
             private_key_b64=active_cfg.service_auth_private_key,
         )
+        active_provider_tester = provider_tester or HttpProviderTester(
+            app_env=active_cfg.app_env,
+            mock_provider_url=active_cfg.mock_provider_url,
+            registry_dir=active_cfg.registry_dir,
+            timeout_seconds=active_cfg.key_test_timeout_seconds,
+        )
 
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
         application.state.rate_limiter = active_limiter
+        application.state.key_test_rate_limiter = active_key_test_limiter
         application.state.turnstile = active_turnstile
         application.state.email_provider = active_email
         application.state.broker_client = active_broker
+        application.state.provider_tester = active_provider_tester
         application.state.password_service = password_service or PasswordService(
             time_cost=active_cfg.argon2_time_cost,
             memory_cost=active_cfg.argon2_memory_cost,
@@ -133,6 +162,7 @@ def create_app(
     )
 
     application.add_middleware(SecurityHeadersAndCsrfMiddleware)
+    application.add_middleware(RequestLoggingMiddleware)
 
     @application.exception_handler(HTTPException)
     async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
@@ -142,8 +172,8 @@ def create_app(
             content={
                 "error": {
                     "code": f"HTTP_{exc.status_code}",
-                    "message": str(exc.detail),
-                    "request_id": request.headers.get("x-request-id", ""),
+                    "message": redact_string(str(exc.detail)),
+                    "request_id": redact_string(request.headers.get("x-request-id", "")),
                 }
             },
         )

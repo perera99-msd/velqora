@@ -147,6 +147,14 @@ class VaultRepository(Protocol):
 
     async def delete_key(self, *, user_id: str, key_id: str) -> bool: ...
 
+    async def update_key_metadata_status(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        status: str,
+    ) -> bool: ...
+
     async def shred_user(
         self,
         *,
@@ -470,6 +478,29 @@ class PostgresVaultRepository:
             )
             return True
 
+    async def update_key_metadata_status(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        status: str,
+    ) -> bool:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            res = await conn.execute(
+                text(
+                    """
+                    UPDATE vault.key_metadata
+                    SET status = :st
+                    WHERE key_id = CAST(:kid AS uuid)
+                      AND user_id = CAST(:uid AS uuid)
+                      AND status != 'deleted'
+                    """
+                ),
+                {"st": status, "kid": key_id, "uid": user_id},
+            )
+            return bool(res.rowcount and res.rowcount > 0)
+
     async def shred_user(
         self,
         *,
@@ -677,6 +708,19 @@ class InMemoryVaultRepository:
             return False
         del self.vault_keys[key_id]
         km.status = "deleted"
+        return True
+
+    async def update_key_metadata_status(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        status: str,
+    ) -> bool:
+        km = self.key_metadata.get(key_id)
+        if km is None or km.user_id != user_id or km.status == "deleted":
+            return False
+        km.status = status
         return True
 
     async def shred_user(
@@ -989,3 +1033,34 @@ class BrokerVaultService:
             actor=actor,
             request_id=request_id,
         )
+
+    async def record_test_outcome(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        mark_invalid: bool,
+        actor: str,
+        request_id: str,
+    ) -> str:
+        pair = await self._repo.get_vault_key(user_id=user_id, key_id=key_id)
+        if pair is None:
+            raise KeyNotFoundError("Key not found")
+        _, meta = pair
+        new_status = "invalid" if mark_invalid else meta.status
+        if mark_invalid:
+            updated = await self._repo.update_key_metadata_status(
+                user_id=user_id,
+                key_id=key_id,
+                status="invalid",
+            )
+            if not updated:
+                raise KeyNotFoundError("Key not found")
+        await self._repo.append_audit(
+            event="test",
+            user_id=user_id,
+            key_id=key_id,
+            actor=actor,
+            request_id=request_id,
+        )
+        return new_status

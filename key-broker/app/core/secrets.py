@@ -8,35 +8,17 @@ cannot leak key material.
 from __future__ import annotations
 
 import hmac
-import re
 from typing import Any
 
 from pydantic import GetCoreSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
-REDACTED_PLACEHOLDER = "[REDACTED]"
-
-SECRET_PATTERNS: tuple[re.Pattern[str], ...] = (
-    re.compile(r"gsk_[A-Za-z0-9_-]{8,}"),
-    re.compile(r"sk-(?:proj-|or-v1-)?[A-Za-z0-9_-]{8,}"),
-    re.compile(r"AIza[0-9A-Za-z_-]{12,}"),
-    re.compile(r"nvapi-[A-Za-z0-9_-]{8,}"),
-    re.compile(r"thsk-[A-Za-z0-9_-]{8,}"),
-    re.compile(r"vq_[A-Za-z0-9_-]{8,}"),
-    re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._-]+"),
-    re.compile(r"(?i)(Authorization[\"']?\s*[:=]\s*[\"']?)[^\s\"',}]+"),
-)
+from app.core.redaction import REDACTED_PLACEHOLDER, redact_string
 
 
 def redact_sensitive(value: str) -> str:
     """Scrub known API key patterns and Authorization/Bearer tokens from strings."""
-    redacted = value
-    for pattern in SECRET_PATTERNS:
-        if pattern.groups:
-            redacted = pattern.sub(rf"\1{REDACTED_PLACEHOLDER}", redacted)
-        else:
-            redacted = pattern.sub(REDACTED_PLACEHOLDER, redacted)
-    return redacted
+    return redact_string(value)
 
 
 class SecretBytes:

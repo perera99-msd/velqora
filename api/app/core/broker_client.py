@@ -11,7 +11,7 @@ from typing import Any, Literal
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred"]
+ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test"]
 
 
 class BrokerClientError(RuntimeError):
@@ -159,6 +159,44 @@ class BrokerClient:
                 "user_id": user_id,
                 "key_id": key_id,
                 "plaintext": plaintext,
+            },
+        )
+
+    async def unwrap_for_call(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        provider_id: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/v1/keys/unwrap-for-call",
+            scope="unwrap",
+            request_id=request_id,
+            json_body={
+                "user_id": user_id,
+                "key_id": key_id,
+                "provider_id": provider_id,
+            },
+        )
+
+    async def record_test(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        mark_invalid: bool,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/v1/keys/record-test",
+            scope="test",
+            request_id=request_id,
+            json_body={
+                "user_id": user_id,
+                "key_id": key_id,
+                "mark_invalid": mark_invalid,
             },
         )
 

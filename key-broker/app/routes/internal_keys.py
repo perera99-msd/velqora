@@ -53,6 +53,12 @@ class DeleteKeyRequest(BaseModel):
     key_id: uuid.UUID
 
 
+class RecordTestRequest(BaseModel):
+    user_id: uuid.UUID
+    key_id: uuid.UUID
+    mark_invalid: bool = False
+
+
 def _unauthorized() -> HTTPException:
     return HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -180,6 +186,33 @@ async def unwrap_for_call(
         return _error_response(403, "PROVIDER_MISMATCH", "Provider mismatch")
     except KeyInactiveError:
         return _error_response(403, "KEY_INACTIVE", "Key is not active")
+
+
+@router.post("/keys/record-test")
+async def record_test(
+    body: RecordTestRequest,
+    claims: Annotated[VerifiedServiceClaims, Depends(require_scope("test"))],
+    vault: Annotated[BrokerVaultService, Depends(_get_vault_service)],
+    x_request_id: Annotated[str | None, Header()] = None,
+) -> JSONResponse:
+    try:
+        status_val = await vault.record_test_outcome(
+            user_id=str(body.user_id),
+            key_id=str(body.key_id),
+            mark_invalid=body.mark_invalid,
+            actor=claims.sub,
+            request_id=_request_id(x_request_id),
+        )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "key_id": str(body.key_id),
+                "status": status_val,
+                "audited": True,
+            },
+        )
+    except KeyNotFoundError:
+        return _error_response(404, "NOT_FOUND", "Key not found")
 
 
 @router.post("/keys/delete")
