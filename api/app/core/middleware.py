@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from .csrf import verify_csrf_token
+from .redaction import redact_string
 
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
@@ -65,7 +66,9 @@ class SecurityHeadersAndCsrfMiddleware(BaseHTTPMiddleware):
                             "error": {
                                 "code": "CSRF_ORIGIN_MISMATCH",
                                 "message": "Forbidden origin",
-                                "request_id": request.headers.get("x-request-id", ""),
+                                "request_id": redact_string(
+                                    request.headers.get("x-request-id", "")
+                                ),
                             }
                         },
                     )
@@ -86,7 +89,9 @@ class SecurityHeadersAndCsrfMiddleware(BaseHTTPMiddleware):
                                 "error": {
                                     "code": "CSRF_TOKEN_INVALID",
                                     "message": "Invalid or missing CSRF token",
-                                    "request_id": request.headers.get("x-request-id", ""),
+                                    "request_id": redact_string(
+                                        request.headers.get("x-request-id", "")
+                                    ),
                                 }
                             },
                         )

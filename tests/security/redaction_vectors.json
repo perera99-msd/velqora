@@ -1,0 +1,186 @@
+{
+  "description": "Shared secret-redaction test vectors enforced identically by api/ and key-broker/ independent redaction modules.",
+  "string_vectors": [
+    {
+      "name": "groq_gsk_prefix",
+      "input": "Upstream failed with key gsk_0123456789abcdefXYZ in call",
+      "must_not_contain": ["gsk_0123456789abcdefXYZ", "0123456789abcdef"],
+      "must_contain": ["[REDACTED]", "Upstream failed with key"]
+    },
+    {
+      "name": "openai_sk_prefix",
+      "input": "Provider error for sk-proj-AbCdEf1234567890_xyz",
+      "must_not_contain": ["sk-proj-AbCdEf1234567890_xyz", "AbCdEf1234567890"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "openrouter_sk_or_prefix",
+      "input": "Rejected sk-or-v1-99887766554433221100aa",
+      "must_not_contain": ["sk-or-v1-99887766554433221100aa"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "google_aiza_prefix",
+      "input": "Gemini key AIzaSyD_example_998877665544332211 failed",
+      "must_not_contain": ["AIzaSyD_example_998877665544332211"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "nvidia_nvapi_prefix",
+      "input": "NIM key nvapi-AbCdEfGhIjKlMnOpQrStUvWxYz",
+      "must_not_contain": ["nvapi-AbCdEfGhIjKlMnOpQrStUvWxYz"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "together_thsk_prefix",
+      "input": "Key thsk-1234567890abcdef1234 rejected",
+      "must_not_contain": ["thsk-1234567890abcdef1234"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "velqora_vq_prefix",
+      "input": "Virtual key vq_live_9876543210fedcba expired",
+      "must_not_contain": ["vq_live_9876543210fedcba"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "bearer_token_case_insensitive",
+      "input": "header: bearer eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJhcGkifQ.sig_xyz",
+      "must_not_contain": ["eyJhbGciOiJFZERTQSJ9", "sig_xyz"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "authorization_header_inline",
+      "input": "Authorization: Basic dXNlcjpzZWNyZXRwYXNz",
+      "must_not_contain": ["dXNlcjpzZWNyZXRwYXNz"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "cookie_and_set_cookie_inline",
+      "input": "Cookie: __Host-velqora_session=super_secret_sess_999\nSet-Cookie: __Host-velqora_session=new_secret_888; HttpOnly",
+      "must_not_contain": ["super_secret_sess_999", "new_secret_888"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "query_string_secret_params",
+      "input": "GET /v1/models?api_key=raw_secret_val_123&access_token=tok_abc_999 HTTP/1.1",
+      "must_not_contain": ["raw_secret_val_123", "tok_abc_999"],
+      "must_contain": ["[REDACTED]"]
+    },
+    {
+      "name": "json_string_embedded_secrets",
+      "input": "{\"password\": \"Hunter2Secret!\", \"refresh_token\": \"ref_99999999\", \"safe\": \"ok\"}",
+      "must_not_contain": ["Hunter2Secret!", "ref_99999999"],
+      "must_contain": ["[REDACTED]", "\"safe\": \"ok\""]
+    }
+  ],
+  "mapping_vectors": [
+    {
+      "name": "http_headers_case_insensitive",
+      "input": {
+        "Authorization": "Bearer secret_jwt_token_123",
+        "cookie": "__Host-velqora_session=sess_secret_123",
+        "Set-Cookie": "__Host-velqora_csrf=csrf_secret_456; Secure",
+        "X-Request-Id": "req-12345"
+      },
+      "must_not_contain": ["secret_jwt_token_123", "sess_secret_123", "csrf_secret_456"],
+      "must_preserve_paths": {
+        "X-Request-Id": "req-12345"
+      }
+    },
+    {
+      "name": "nested_sensitive_field_names",
+      "input": {
+        "user": {
+          "email": "user@example.com",
+          "password": "MySecretPassword99!",
+          "totp_secret": "JBSWY3DPEHPK3PXP",
+          "api_key": "raw-provider-key-val",
+          "apikey": "another-raw-key",
+          "access_token": "acc_123456789",
+          "refresh_token": "ref_987654321",
+          "client_secret": "cli_sec_555",
+          "custom_key": "opaque_val_777"
+        },
+        "meta": {
+          "key_id": "11111111-2222-3333-4444-555555555555",
+          "key_version": 2,
+          "status": "active"
+        }
+      },
+      "must_not_contain": [
+        "MySecretPassword99!",
+        "JBSWY3DPEHPK3PXP",
+        "raw-provider-key-val",
+        "another-raw-key",
+        "acc_123456789",
+        "ref_987654321",
+        "cli_sec_555",
+        "opaque_val_777"
+      ],
+      "must_preserve_paths": {
+        "meta.key_id": "11111111-2222-3333-4444-555555555555",
+        "meta.status": "active"
+      }
+    },
+    {
+      "name": "sentry_event_with_exception_breadcrumbs_and_locals",
+      "input": {
+        "message": "Failed calling provider with gsk_SENTINEL_0123456789abcdef",
+        "tags": {
+          "provider": "groq",
+          "token": "tok_secret_tag_111"
+        },
+        "contexts": {
+          "request": {
+            "headers": {
+              "Authorization": "Bearer gsk_SENTINEL_0123456789abcdef",
+              "Cookie": "__Host-velqora_session=secret_cookie_val"
+            }
+          }
+        },
+        "breadcrumbs": {
+          "values": [
+            {
+              "message": "Sent request with AIzaSyB1234567890abcdef",
+              "data": {
+                "api_key": "gsk_SENTINEL_0123456789abcdef"
+              }
+            }
+          ]
+        },
+        "exception": {
+          "values": [
+            {
+              "type": "RuntimeError",
+              "value": "Upstream rejected sk-1234567890abcdef",
+              "stacktrace": {
+                "frames": [
+                  {
+                    "filename": "provider_tester.py",
+                    "function": "test_key",
+                    "vars": {
+                      "plaintext": "gsk_SENTINEL_0123456789abcdef",
+                      "other_local": "should_be_stripped"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "must_not_contain": [
+        "gsk_SENTINEL_0123456789abcdef",
+        "tok_secret_tag_111",
+        "secret_cookie_val",
+        "AIzaSyB1234567890abcdef",
+        "sk-1234567890abcdef",
+        "should_be_stripped"
+      ],
+      "must_preserve_paths": {
+        "tags.provider": "groq"
+      }
+    }
+  ]
+}
