@@ -1,40 +1,86 @@
+# VELQORA Dependabot v2 Configuration
+# Tuned for healthy team ergonomics and Git Flow (`develop` integration branch).
+#
+# Maintainer notes:
+# - `target-branch: "develop"` keeps automated dependency PRs off `main` (which only
+#   receives reviewed release PRs from `develop` per CONTRIBUTING.md).
+# - `open-pull-requests-limit` caps simultaneous bot PRs so onboarding/setup stays noise-free.
+# - `groups` bundles routine minor/patch updates into a single weekly PR per ecosystem while
+#   keeping breaking major upgrades (e.g., Next.js 16, TypeScript 7) isolated for manual review.
+
 version: 2
 updates:
   - package-ecosystem: "npm"
     directory: "/web"
+    target-branch: "develop"
+    open-pull-requests-limit: 5
     schedule:
       interval: "weekly"
       day: "monday"
     labels:
       - "dependencies"
       - "track-3-web"
+    groups:
+      # Bundle non-breaking production updates together; major upgrades stay separate
+      web-prod-minor-and-patch:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+      # Bundle non-breaking dev/type updates together
+      web-dev-minor-and-patch:
+        dependency-type: "development"
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "pip"
     directory: "/api"
+    target-branch: "develop"
+    open-pull-requests-limit: 3
     schedule:
       interval: "weekly"
       day: "monday"
     labels:
       - "dependencies"
       - "track-2-gateway"
+    groups:
+      api-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "pip"
     directory: "/key-broker"
+    target-branch: "develop"
+    open-pull-requests-limit: 3
     schedule:
       interval: "weekly"
       day: "monday"
     labels:
       - "dependencies"
       - "track-1-security"
+    groups:
+      key-broker-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "pip"
     directory: "/mock-server"
+    target-branch: "develop"
+    open-pull-requests-limit: 3
     schedule:
       interval: "weekly"
       day: "monday"
     labels:
       - "dependencies"
       - "track-2-gateway"
+    groups:
+      mock-server-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "docker"
     directories:
@@ -42,18 +88,32 @@ updates:
       - "/api"
       - "/key-broker"
       - "/mock-server"
+    target-branch: "develop"
+    open-pull-requests-limit: 3
+    # Base images (python:3.12-slim, node:22-alpine) are checked monthly to avoid weekly churn
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: "monthly"
     labels:
       - "dependencies"
       - "docker"
+    groups:
+      docker-base-images:
+        update-types:
+          - "minor"
+          - "patch"
 
   - package-ecosystem: "github-actions"
     directory: "/"
+    target-branch: "develop"
+    open-pull-requests-limit: 3
     schedule:
       interval: "weekly"
       day: "monday"
     labels:
       - "dependencies"
       - "ci"
+    groups:
+      actions-minor-and-patch:
+        update-types:
+          - "minor"
+          - "patch"
