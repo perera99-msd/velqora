@@ -17,7 +17,7 @@ jobs:
     name: Gitleaks Secret Detection
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # Run the open-source Gitleaks CLI directly instead of gitleaks-action@v2 so scans
@@ -39,7 +39,7 @@ jobs:
     name: Python Dependency Vulnerability Audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -60,7 +60,7 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -71,7 +71,7 @@ jobs:
     name: Trivy Filesystem & Config Scan
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       # Pinned to an immutable commit SHA (v0.35.0). Mutable tags of this action were
       # force-pushed with malicious code in the March 2026 supply-chain incident
       # (CVE-2026-33634), and pre-incident tags such as 0.28.0 no longer resolve.
