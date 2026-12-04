@@ -22,8 +22,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install validation packages
-        run: pip install --no-cache-dir jsonschema pyyaml openapi-spec-validator
+      - name: Install pinned CI dependencies
+        run: pip install --no-cache-dir -r requirements-ci.txt
       - name: Validate registry schemas & egress allowlist
         run: python scripts/validate_registry.py
       - name: Validate OpenAPI v1 specification
@@ -38,8 +38,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install Ruff and test dependencies
-        run: pip install --no-cache-dir ruff pytest pytest-asyncio jsonschema fastapi httpx "pydantic[email]" pydantic-settings cryptography argon2-cffi pyotp webauthn boto3 redis "sqlalchemy[asyncio]" asyncpg
+      - name: Install pinned CI dependencies
+        run: pip install --no-cache-dir -r requirements-ci.txt
       - name: Run Ruff check and format check
         run: |
           ruff check api key-broker mock-server scripts tests
@@ -80,15 +80,20 @@ jobs:
         env:
           PORT: "8080"
           KMS_REGION: us-east-1
+        options: >-
+          --health-cmd "nc -z 127.0.0.1 8080"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install PostgreSQL client & Python dependencies
+      - name: Install PostgreSQL client & pinned CI dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
-          pip install --no-cache-dir alembic psycopg2-binary fastapi httpx "pydantic[email]" pydantic-settings cryptography argon2-cffi pyotp webauthn boto3 redis "sqlalchemy[asyncio]" asyncpg pytest pytest-asyncio jsonschema
+          pip install --no-cache-dir -r requirements-ci.txt
       - name: Bootstrap roles & verify reversible Alembic migration
         env:
           PGPASSWORD: CHANGE_ME_LOCAL_ONLY
