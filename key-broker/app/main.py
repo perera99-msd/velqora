@@ -21,7 +21,7 @@ from app.core.anomaly import (
 )
 from app.core.config import BrokerSettings, settings
 from app.core.kms import KmsProvider, build_kms_provider
-from app.core.logging import configure_logging
+from app.core.logging import RequestLoggingMiddleware, configure_logging, redact_string
 from app.core.security import disable_core_dumps
 from app.core.service_auth import RedisReplayStore, ReplayStore
 from app.db.repository import BrokerVaultService, PostgresVaultRepository, VaultRepository
@@ -102,6 +102,7 @@ def create_app(
         openapi_url=None,
         lifespan=lifespan,
     )
+    application.add_middleware(RequestLoggingMiddleware)
 
     @application.exception_handler(HTTPException)
     async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
@@ -113,7 +114,7 @@ def create_app(
             )
         return JSONResponse(
             status_code=exc.status_code,
-            content={"error": {"code": "HTTP_ERROR", "message": str(exc.detail)}},
+            content={"error": {"code": "HTTP_ERROR", "message": redact_string(str(exc.detail))}},
         )
 
     @application.exception_handler(RequestValidationError)

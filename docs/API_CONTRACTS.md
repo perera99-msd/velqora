@@ -71,5 +71,15 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 | `POST /internal/v1/keys/store` | `store` | Generates per-user DEK (if absent), encrypts key with AES-256-GCM + length-prefixed AAD, returns `key_id`, `masked_preview`, `fingerprint`, `key_version`, `dek_version` |
 | `POST /internal/v1/keys/replace` | `replace` | Re-encrypts existing `key_id` with a fresh 96-bit nonce and updates masked metadata |
 | `POST /internal/v1/keys/unwrap-for-call` | `unwrap` | Verifies stored `provider_id` BEFORE decrypt, checks sliding-window decrypt rate, lazily re-wraps older DEKs, returns plaintext for one outbound HTTP call only |
+| `POST /internal/v1/keys/record-test` | `test` | Writes a `test` event to `vault.key_audit_log` (zero key material) and marks `vault.key_metadata.status = 'invalid'` when upstream returns `401`/`403` |
 | `POST /internal/v1/keys/delete` | `delete` | Deletes `vault_keys` row, marks `key_metadata.status = 'deleted'`, writes immutable audit entry |
 | `POST /internal/v1/users/{user_id}/shred` | `shred` | Atomically destroys `wrapped_dek`, deletes all `vault_keys`, marks metadata `deleted`, logs `'shred'` |
+
+---
+
+## 7. Rate-Limited Key Verification (`POST /v1/keys/{key_id}/test`)
+
+- **Auth & CSRF:** Requires authenticated MFA-verified `__Host-velqora_session` cookie plus valid `Origin`/`Referer` and signed double-submit `X-CSRF-Token`.
+- **Ownership:** Returns `404` if `key_id` does not exist or belongs to a different user.
+- **Rate Limiting:** Enforces strict per-user AND per-IP Redis sliding-window limits, returning `429` with `Retry-After` header on exhaustion.
+- **Normalized Response (`200 OK`):** Returns strictly `{ "outcome": "ok|invalid|rate_limited|provider_error|timeout", "message": "<concise plain English>" }`. Raw upstream provider response bodies and plaintext key material are never returned.

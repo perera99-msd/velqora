@@ -26,14 +26,14 @@
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S1-01` | Track 1 | Auth (`httpOnly`/`Secure`/`SameSite` cookies, CSRF, Turnstile, MFA/passkeys, step-up re-auth) | `S0-04` (`ADR-001`) | `Planned` |
-| `S1-02` | Track 1 | KMS envelope encryption in `key-broker/` (per-user DEK, AAD binding, `key_version`, crypto-shred) | `S0-04` (`ADR-003`) | `Planned` |
-| `S1-03` | Track 1 | Alembic baseline schema + PostgreSQL RLS + `velqora_app`/`velqora_broker` enforcement + immutable audit log | `S0-04` (`ADR-004`) | `Planned` |
-| `S1-04` | Track 1 | Key Broker decrypt-rate anomaly alerts + email alerts on key mutations | `S1-02` | `Planned` |
-| `S1-05` | Track 2 | Write-only Vault API (`/v1/keys`), rate-limited `Test Key` endpoint, global log redaction middleware | `S1-02`, `S1-03` | `Planned` |
+| `S1-01` | Track 1 | Auth (`httpOnly`/`Secure`/`SameSite` cookies, CSRF, Turnstile, MFA/passkeys, step-up re-auth) | `S0-04` (`ADR-001`) | `Done` |
+| `S1-02` | Track 1 | KMS envelope encryption in `key-broker/` (per-user DEK, AAD binding, `key_version`, crypto-shred) | `S0-04` (`ADR-003`) | `Done` |
+| `S1-03` | Track 1 | Alembic baseline schema + PostgreSQL RLS + `velqora_app`/`velqora_broker` enforcement + immutable audit log | `S0-04` (`ADR-004`) | `Done` |
+| `S1-04` | Track 1 | Key Broker decrypt-rate anomaly alerts + email alerts on key mutations | `S1-02` | `Done` |
+| `S1-05` | Track 2 | Write-only Vault API (`/v1/keys`), rate-limited `Test Key` endpoint, global log redaction middleware | `S1-02`, `S1-03` | `Done` |
 | `S1-06` | Track 3 | Visual Tier 1–2 Non-Tech Key Onboarding Wizard + Hub Power Meter + Re-auth modal | `S1-01`, `S1-05` | `Planned` |
 | `S1-07` | Track 3 | Cookieless/IP-anonymized onboarding funnel analytics + provider term badges | `S1-06` | `Planned` |
-| `S1-08` | Track 4 | Automated Sentinel Secret-Leak test across error paths + Key Broker AAD tamper tests | `S1-05` | `Planned` |
+| `S1-08` | Track 4 | Automated Sentinel Secret-Leak test across error paths + Key Broker AAD tamper tests | `S1-05` | `Done` |
 
 ---
 

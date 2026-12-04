@@ -561,7 +561,11 @@ paths:
 
   /v1/keys/{key_id}/test:
     post:
-      summary: Rate-limited connectivity & auth check for a stored key
+      tags: ["Key Vault Gateway (Zone 3)"]
+      summary: Rate-limited connectivity & auth verification for a stored key
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
       parameters:
         - name: key_id
           in: path
@@ -571,24 +575,42 @@ paths:
             format: uuid
       responses:
         "200":
-          description: Key verification result
+          description: Normalized key verification outcome (never returns raw upstream bodies or key material)
           content:
             application/json:
               schema:
-                type: object
-                required: [key_id, status, checked_at]
-                properties:
-                  key_id:
-                    type: string
-                    format: uuid
-                  status:
-                    type: string
-                    enum: [HEALTHY, COOLING_DOWN, EXHAUSTED, INVALID]
-                  checked_at:
-                    type: string
-                    format: date-time
+                $ref: "#/components/schemas/KeyTestResponse"
+        "401":
+          description: Unauthenticated session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: CSRF, Origin, or MFA verification failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Key not found or not owned by caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "429":
-          description: Rate-limit exceeded on Test Key endpoint
+          description: Per-user or per-IP rate limit exceeded on Test Key endpoint
+          headers:
+            Retry-After:
+              description: Seconds until the caller may retry
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: Isolated Key Broker temporarily unavailable
           content:
             application/json:
               schema:
@@ -1052,6 +1074,38 @@ paths:
                 $ref: "#/components/schemas/InternalErrorResponse"
         "503":
           description: Key Broker kill-switch active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
+  /internal/v1/keys/record-test:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Record a key test audit event and optionally mark metadata status invalid
+      security:
+        - InternalServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalRecordTestRequest"
+      responses:
+        "200":
+          description: Test audit event recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalRecordTestResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "404":
+          description: Key not found
           content:
             application/json:
               schema:
@@ -1650,3 +1704,41 @@ components:
           type: boolean
         deleted_keys_count:
           type: integer
+
+    KeyTestResponse:
+      type: object
+      required: [outcome, message]
+      additionalProperties: false
+      properties:
+        outcome:
+          type: string
+          enum: [ok, invalid, rate_limited, provider_error, timeout]
+        message:
+          type: string
+          maxLength: 256
+
+    InternalRecordTestRequest:
+      type: object
+      required: [user_id, key_id, mark_invalid]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        key_id:
+          type: string
+          format: uuid
+        mark_invalid:
+          type: boolean
+
+    InternalRecordTestResponse:
+      type: object
+      required: [key_id, status, audited]
+      properties:
+        key_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [active, invalid]
+        audited:
+          type: boolean
