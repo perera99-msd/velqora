@@ -5,6 +5,14 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 1 (Parts A, B & C)
+
+### Added
+- **Side-Channel Protection & Independent Redaction (Part C):** Added independent secret-redaction modules in `api/app/core/redaction.py` and `key-broker/app/core/redaction.py` verified against shared vectors (`tests/security/redaction_vectors.json`), wired into `RequestLoggingMiddleware`, `RedactingJsonFormatter` (`show_locals=False`), Uvicorn access/error log configs, and Sentry `before_send` hooks (stripping frame locals).
+- **Rate-Limited Key Verification (Part C):** Implemented `POST /v1/keys/{key_id}/test` with `ProviderTester` (`HttpProviderTester` routing to `mock-server` in `local`/`test`), per-user and per-IP Redis rate limits (`429` + `Retry-After`), ownership checks (`404`), normalized outcomes (`ok`, `invalid`, `rate_limited`, `provider_error`, `timeout`), and Zone 4 `POST /internal/v1/keys/record-test` audit logging (`event='test'`, marking metadata `status='invalid'` on `401`/`403`).
+- **Automated Sentinel Secret-Leak Suite (Part C):** Added `tests/security/test_secret_leak.py` verifying zero occurrences of `gsk_SENTINEL_0123456789abcdef` (raw, Base64, URL-encoded, and hex) across stdout/file logs, stub Sentry events, HTTP responses/headers, and formatted tracebacks across all failure modes; enforced as a required step in `.github/workflows/ci.yml` and `Makefile` (`ci-local`).
+- **Zero-Trust Auth & Key Vault Gateway (Parts A & B):** Implemented isolated Zone 4 KMS Key Broker (`key-broker/`, AES-256-GCM + length-prefixed AAD, per-user DEKs, lazy/batch re-wrap, crypto-shred, immutable `key_audit_log`, Ed25519 anti-replay tokens) and Zone 3 FastAPI auth (`__Host-` opaque sessions, Argon2id, TOTP encrypted at rest, WebAuthn passkeys, fail-closed Turnstile, CSRF/Origin middleware, step-up re-auth, `BrokerClient`, and Alembic migrations `20261204_0001`–`0002` with PostgreSQL RLS).
+
 ## [Unreleased] - Sprint 0
 
 ### Added

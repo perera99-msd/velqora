@@ -144,8 +144,10 @@ If an upstream provider drops the stream or emits an error *after* partial token
 
 ---
 
-## 7. Observability, Async Reliability & Recovery Objectives
+## 7. Observability, Side-Channel Redaction & Recovery Objectives
 
+- **Independent Side-Channel Redaction (`api/` & `key-broker/`):** Both Trust Zone 3 (`api/app/core/redaction.py`) and Trust Zone 4 (`key-broker/app/core/redaction.py`) maintain independent secret-redaction modules with zero shared runtime imports across service boundaries, verified against shared test vectors (`tests/security/redaction_vectors.json`). Redaction is wired into `RequestLoggingMiddleware` (request/response bodies are never logged by default), `RedactingJsonFormatter` (`show_locals=False` / `capture_locals=False`), Uvicorn access/error log formatters, and Sentry `before_send` hooks (stripping frame `vars`).
+- **Rate-Limited Key Verification (`POST /v1/keys/{key_id}/test`):** Enforces session + CSRF/Origin checks, tenant ownership (`404` on missing or foreign `key_id`), per-user and per-IP Redis rate limits (`429` + `Retry-After`), ephemeral `BrokerClient` unwrap + `ProviderTester` check (routed to `mock-server` in `local`/`test`), zeroing of plaintext buffers in `finally:`, and Zone 4 `POST /internal/v1/keys/record-test` audit logging (`event='test'`, marking metadata `status='invalid'` on `401`/`403`).
 - **Telemetry:** Structured JSON logs (auto-redacted), OpenTelemetry traces (`Web -> Gateway -> Key Broker`), and Prometheus metrics (`ttft_ms`, `tokens_per_sec`, `failover_rate`, `429_rate_by_provider`, `key_broker_decrypt_rate`).
 - **Async Video Queue Reliability:** Client-generated idempotency keys, bounded exponential polling retries, hard max-duration timeouts, periodic orphaned-job sweeper, and R2 TTL lifecycle expiration.
 - **Disaster Recovery Targets:** **RPO <= 15 minutes** (Neon PostgreSQL PITR + encrypted backups) and **RTO <= 2 hours**, validated by quarterly restore drills in an isolated verification environment.
