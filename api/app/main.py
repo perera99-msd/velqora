@@ -2,19 +2,190 @@
 
 from __future__ import annotations
 
-from fastapi import FastAPI
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 
-from app.core.config import settings
-from app.core.logging import configure_logging
-from app.routes.health import router as health_router
+import redis.asyncio as aioredis
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 
-configure_logging(settings.log_level)
-
-app = FastAPI(
-    title="VELQORA Gateway API",
-    version=settings.app_version,
-    docs_url="/docs" if settings.app_env == "local" else None,
-    redoc_url=None,
+from .core.broker_client import BrokerClient
+from .core.config import GatewaySettings, settings
+from .core.email import ConsoleEmailProvider, EmailProvider, MailpitEmailProvider
+from .core.logging import configure_logging
+from .core.middleware import SecurityHeadersAndCsrfMiddleware
+from .core.passwords import PasswordService
+from .core.rate_limit import AuthRateLimiter, RedisAuthRateLimiter
+from .core.turnstile import CloudflareTurnstileVerifier, MockTurnstileVerifier, TurnstileVerifier
+from .core.webauthn_service import (
+    ChallengeStore,
+    RedisChallengeStore,
+    WebAuthnService,
 )
+from .db.auth_repository import AuthRepository, PostgresAuthRepository
+from .routes.auth import router as auth_router
+from .routes.health import router as health_router
+from .routes.keys import router as keys_router
 
-app.include_router(health_router)
+logger = logging.getLogger("velqora.api")
+
+
+def create_app(
+    *,
+    cfg: GatewaySettings | None = None,
+    auth_repo: AuthRepository | None = None,
+    turnstile: TurnstileVerifier | None = None,
+    rate_limiter: AuthRateLimiter | None = None,
+    email_provider: EmailProvider | None = None,
+    broker_client: BrokerClient | None = None,
+    challenge_store: ChallengeStore | None = None,
+    password_service: PasswordService | None = None,
+) -> FastAPI:
+    """Construct Zone 3 Core Gateway app with optional test dependency overrides."""
+    active_cfg = cfg or settings
+    configure_logging(active_cfg.log_level)
+
+    @asynccontextmanager
+    async def lifespan(application: FastAPI) -> AsyncIterator[None]:
+        owned_redis: aioredis.Redis | None = None
+        owned_repo: PostgresAuthRepository | None = None
+
+        active_repo = auth_repo
+        if active_repo is None:
+            owned_repo = PostgresAuthRepository(active_cfg.database_url)
+            active_repo = owned_repo
+
+        active_limiter = rate_limiter
+        active_challenges = challenge_store
+        if active_limiter is None or active_challenges is None:
+            owned_redis = aioredis.from_url(active_cfg.redis_url, decode_responses=True)
+            if active_limiter is None:
+                active_limiter = RedisAuthRateLimiter(
+                    owned_redis,
+                    window_seconds=active_cfg.auth_rate_limit_window_seconds,
+                    ip_max=active_cfg.auth_rate_limit_ip_max,
+                    account_max=active_cfg.auth_rate_limit_account_max,
+                    lockout_threshold=active_cfg.auth_lockout_threshold,
+                    lockout_base_seconds=active_cfg.auth_lockout_base_seconds,
+                )
+            if active_challenges is None:
+                active_challenges = RedisChallengeStore(owned_redis)
+
+        active_turnstile = turnstile
+        if active_turnstile is None:
+            if active_cfg.turnstile_mode == "mock":
+                active_turnstile = MockTurnstileVerifier(app_env=active_cfg.app_env)
+            else:
+                active_turnstile = CloudflareTurnstileVerifier(
+                    secret_key=active_cfg.turnstile_secret_key,
+                    verify_url=active_cfg.turnstile_verify_url,
+                )
+
+        active_email = email_provider
+        if active_email is None:
+            if active_cfg.email_provider == "mailpit":
+                active_email = MailpitEmailProvider(
+                    host=active_cfg.mailpit_host,
+                    port=active_cfg.mailpit_port,
+                    sender=active_cfg.email_from,
+                )
+            else:
+                active_email = ConsoleEmailProvider()
+
+        active_broker = broker_client or BrokerClient(
+            base_url=active_cfg.key_broker_url,
+            private_key_b64=active_cfg.service_auth_private_key,
+        )
+
+        application.state.cfg = active_cfg
+        application.state.auth_repo = active_repo
+        application.state.rate_limiter = active_limiter
+        application.state.turnstile = active_turnstile
+        application.state.email_provider = active_email
+        application.state.broker_client = active_broker
+        application.state.password_service = password_service or PasswordService(
+            time_cost=active_cfg.argon2_time_cost,
+            memory_cost=active_cfg.argon2_memory_cost,
+            parallelism=active_cfg.argon2_parallelism,
+        )
+        application.state.webauthn_service = WebAuthnService(
+            rp_id=active_cfg.webauthn_rp_id,
+            rp_name=active_cfg.webauthn_rp_name,
+            origin=active_cfg.webauthn_origin,
+            challenge_store=active_challenges,
+        )
+        try:
+            yield
+        finally:
+            if owned_redis is not None:
+                await owned_redis.aclose()
+            if owned_repo is not None:
+                await owned_repo.close()
+
+    application = FastAPI(
+        title="VELQORA Gateway API",
+        version=active_cfg.app_version,
+        docs_url="/docs" if active_cfg.app_env == "local" else None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+
+    application.add_middleware(SecurityHeadersAndCsrfMiddleware)
+
+    @application.exception_handler(HTTPException)
+    async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        return JSONResponse(
+            status_code=exc.status_code,
+            headers=exc.headers,
+            content={
+                "error": {
+                    "code": f"HTTP_{exc.status_code}",
+                    "message": str(exc.detail),
+                    "request_id": request.headers.get("x-request-id", ""),
+                }
+            },
+        )
+
+    @application.exception_handler(RequestValidationError)
+    async def _validation_exception_handler(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        # Never reflect raw input values in 422 payloads (prevents secret/password reflection)
+        fields = [".".join(str(p) for p in err.get("loc", ())) for err in exc.errors()]
+        logger.warning("Request validation error fields=%s", fields)
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {
+                    "code": "VALIDATION_ERROR",
+                    "message": "Invalid request payload",
+                    "fields": fields,
+                    "request_id": request.headers.get("x-request-id", ""),
+                }
+            },
+        )
+
+    @application.exception_handler(Exception)
+    async def _unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+        logger.exception("Unhandled Gateway error: %s", exc.__class__.__name__)
+        return JSONResponse(
+            status_code=500,
+            content={
+                "error": {
+                    "code": "INTERNAL_ERROR",
+                    "message": "Internal Gateway error",
+                    "request_id": request.headers.get("x-request-id", ""),
+                }
+            },
+        )
+
+    application.include_router(health_router)
+    application.include_router(auth_router)
+    application.include_router(keys_router)
+    return application
+
+
+app = create_app()

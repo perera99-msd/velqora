@@ -59,6 +59,15 @@ services:
     networks:
       - edge_net
 
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: velqora-mailpit
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    networks:
+      - edge_net
+
   key-broker:
     build:
       context: ../key-broker
@@ -99,6 +108,13 @@ services:
       DATABASE_URL: postgresql+asyncpg://web_role:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
       REDIS_URL: redis://redis:6379/0
       KEY_BROKER_URL: http://key-broker:8010
+      SERVICE_AUTH_PRIVATE_KEY: ${SERVICE_AUTH_PRIVATE_KEY:-}
+      AUTH_TOTP_ENCRYPTION_KEY: ${AUTH_TOTP_ENCRYPTION_KEY:-CHANGE_ME_LOCAL_ONLY}
+      CSRF_SECRET_KEY: ${CSRF_SECRET_KEY:-CHANGE_ME_LOCAL_ONLY}
+      TURNSTILE_MODE: mock
+      EMAIL_PROVIDER: mailpit
+      MAILPIT_HOST: mailpit
+      MAILPIT_PORT: "1025"
       MOCK_PROVIDER_URL: http://mock-server:8090
       REGISTRY_DIR: /registry
     volumes:

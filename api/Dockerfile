@@ -9,7 +9,7 @@ WORKDIR /app
 RUN groupadd --system velqora && useradd --system --gid velqora --create-home velqora
 
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic redis httpx jsonschema pyyaml
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" "pydantic[email]" pydantic-settings "sqlalchemy[asyncio]" asyncpg alembic redis httpx cryptography argon2-cffi pyotp webauthn jsonschema pyyaml
 
 COPY . .
 RUN chown -R velqora:velqora /app

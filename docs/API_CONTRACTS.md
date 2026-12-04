@@ -9,16 +9,16 @@
 
 | Surface | Mechanism | Required Headers |
 | :--- | :--- | :--- |
-| **Web Workspace (`/v1/auth/*`, `/v1/keys/*`, `/v1/threads/*`, `/v1/studios/*`, `/v1/files/*`)** | `httpOnly`, `Secure`, `SameSite=Lax` session cookie | `X-CSRF-Token` on state-changing requests (`POST`/`PUT`/`PATCH`/`DELETE`) |
-| **Vault Mutations (`POST /v1/keys`, `DELETE /v1/keys/*`)** | Step-up re-authentication (password, passkey, or OTP) | `X-CSRF-Token` + short-lived `X-Reauth-Token` |
-| **Virtual Developer Gateway (`/v1/chat/completions`)** | Scoped Hub Virtual API Key | `Authorization: Bearer vq_<scoped-token>` |
+| **Web Workspace (`/v1/auth/*`, `/v1/keys*`, `/v1/threads/*`, `/v1/studios/*`, `/v1/files/*`)** | `__Host-velqora_session` (`httpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) opaque server-side session | `Origin` / `Referer` + signed double-submit `X-CSRF-Token` (`__Host-velqora_csrf`) on state-changing requests |
+| **Vault Mutations (`POST /v1/keys`, `PUT /v1/keys/{id}`, `DELETE /v1/keys/{id}`, `DELETE /v1/keys`)** | Step-up re-authentication (password, passkey assertion, or TOTP; 5-min session-bound grant) | `X-CSRF-Token` + `X-Reauth-Token` |
+| **Virtual Developer Gateway (`/v1/chat/completions`)** | Scoped Hub Virtual API Key (CSRF-exempt) | `Authorization: Bearer vq_<scoped-token>` |
 
 ---
 
 ## 2. Write-Only Key Vault Guarantees
 
-- `GET /v1/keys` and `POST /v1/keys` return **only** `key_id`, `provider_id`, `label`, `masked_preview` (last 4 chars, e.g., `...9a2f`), `sha256_prefix` (first 12 hex chars of key hash), `status` (`HEALTHY` | `COOLING_DOWN` | `EXHAUSTED` | `INVALID`), `key_version`, and timestamps.
-- Plaintext keys are **never** returned in any response body.
+- `GET /v1/keys` reads strictly from `vault.key_metadata` (`web_role` has zero privileges on `vault_keys` / `user_deks`) and returns `key_id`, `provider_id`, `masked_preview` (`...last4`), `fingerprint` (truncated SHA-256 prefix), `status` (`active` | `invalid` | `deleted`), and `created_at`.
+- `POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, and `DELETE /v1/keys` (requiring `{ "confirmation": "DELETE ALL MY KEYS" }`) call the Zone 4 Key Broker using short-lived Ed25519 service tokens (`BrokerClient`) and dispatch zero-secret email security alerts. Plaintext keys are **never** returned in any response body.
 
 ---
 

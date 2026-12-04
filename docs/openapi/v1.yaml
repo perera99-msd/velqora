@@ -51,9 +51,41 @@ paths:
                     items:
                       $ref: "#/components/schemas/ProviderStatus"
 
-  /v1/auth/session:
+  /v1/auth/signup:
     post:
-      summary: Create or verify user session (Turnstile protected)
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Register a new user account (Argon2id + Turnstile fail-closed + email verification)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthSignupRequest"
+      responses:
+        "202":
+          description: Generic non-enumerating acceptance response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+        "403":
+          description: Turnstile verification failed or Origin mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/verify-email:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Verify email using single-use hashed verification token
       security: []
       requestBody:
         required: true
@@ -61,55 +93,377 @@ paths:
           application/json:
             schema:
               type: object
-              required: [email, password, turnstile_token]
+              required: [token]
               properties:
-                email:
-                  type: string
-                  format: email
-                password:
-                  type: string
-                  format: password
-                turnstile_token:
+                token:
                   type: string
       responses:
         "200":
-          description: Session cookie issued alongside CSRF token
+          description: Email verified
           content:
             application/json:
               schema:
-                type: object
-                required: [user_id, csrf_token, mfa_required]
-                properties:
-                  user_id:
-                    type: string
-                    format: uuid
-                  csrf_token:
-                    type: string
-                  mfa_required:
-                    type: boolean
-        "401":
-          description: Invalid credentials
+                $ref: "#/components/schemas/GenericMessageResponse"
+        "400":
+          description: Invalid or expired token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
-  /v1/auth/reauth:
+  /v1/auth/login:
     post:
-      summary: Obtain short-lived step-up re-authentication token before key mutations
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Authenticate user (Turnstile, Argon2id timing-equalized, optional TOTP MFA, rotates session ID)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AuthLoginRequest"
+      responses:
+        "200":
+          description: Login succeeded or MFA verification required; sets __Host-velqora_session and __Host-velqora_csrf cookies
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+        "401":
+          description: Generic invalid credentials error (non-enumerating)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Turnstile failed or Origin mismatch
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Rate limit or progressive lockout active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/auth/logout:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Revoke current server-side session and clear session cookie
+      responses:
+        "200":
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/logout-all:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Revoke all active sessions for the current user
+      responses:
+        "200":
+          description: All sessions revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/password-reset/request:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Request single-use password reset link (Turnstile protected, non-enumerating)
+      security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [method, assertion]
+              required: [email, turnstile_token]
+              properties:
+                email:
+                  type: string
+                  format: email
+                turnstile_token:
+                  type: string
+      responses:
+        "202":
+          description: Generic acceptance response identical for existing and unknown emails
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/password-reset/confirm:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Reset password with single-use hashed token, revoke all sessions, and alert user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, new_password]
+              properties:
+                token:
+                  type: string
+                new_password:
+                  type: string
+                  format: password
+                  minLength: 12
+      responses:
+        "200":
+          description: Password reset completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/totp/enroll:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Generate encrypted TOTP secret and otpauth provisioning URI
+      responses:
+        "200":
+          description: TOTP enrollment initialized
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [provisioning_uri, secret_preview]
+                properties:
+                  provisioning_uri:
+                    type: string
+                  secret_preview:
+                    type: string
+
+  /v1/auth/totp/verify:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Verify TOTP code (activates TOTP or completes MFA login; rotates session ID)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+                  minLength: 6
+                  maxLength: 8
+      responses:
+        "200":
+          description: TOTP verified and session rotated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+
+  /v1/auth/totp/disable:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Disable TOTP MFA for the authenticated account
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code:
+                  type: string
+      responses:
+        "200":
+          description: TOTP disabled and email alert sent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/passkeys/register/options:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Generate WebAuthn registration options for adding a passkey
+      responses:
+        "200":
+          description: PublicKeyCredentialCreationOptions JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge_id, options]
+                properties:
+                  challenge_id:
+                    type: string
+                  options:
+                    type: object
+
+  /v1/auth/passkeys/register/verify:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Verify WebAuthn registration attestation and store passkey credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, credential]
+              properties:
+                challenge_id:
+                  type: string
+                label:
+                  type: string
+                credential:
+                  type: object
+      responses:
+        "201":
+          description: Passkey stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasskeySummary"
+
+  /v1/auth/passkeys/authenticate/options:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Generate WebAuthn authentication options for passkey login
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        "200":
+          description: PublicKeyCredentialRequestOptions JSON
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [challenge_id, options]
+                properties:
+                  challenge_id:
+                    type: string
+                  options:
+                    type: object
+
+  /v1/auth/passkeys/authenticate/verify:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Verify WebAuthn assertion and create rotated session
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [challenge_id, credential]
+              properties:
+                challenge_id:
+                  type: string
+                credential:
+                  type: object
+      responses:
+        "200":
+          description: Authenticated with passkey
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AuthSessionResponse"
+
+  /v1/auth/passkeys/{passkey_id}:
+    delete:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Remove a registered passkey
+      parameters:
+        - name: passkey_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Passkey deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/sessions:
+    get:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: List active sessions for current user
+      responses:
+        "200":
+          description: User sessions
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [sessions]
+                properties:
+                  sessions:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/SessionSummary"
+
+  /v1/auth/sessions/{session_id}:
+    delete:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Revoke a specific session belonging to current user
+      parameters:
+        - name: session_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GenericMessageResponse"
+
+  /v1/auth/reauth:
+    post:
+      tags: ["Auth & Sessions (Zone 3)"]
+      summary: Obtain short-lived session-bound step-up re-auth grant (password, passkey, or TOTP) and rotate session ID
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [method]
               properties:
                 method:
                   type: string
                   enum: [password, passkey, totp]
                 assertion:
                   type: string
+                challenge_id:
+                  type: string
+                credential:
+                  type: object
       responses:
         "200":
           description: Short-lived X-Reauth-Token issued (TTL <= 300s)
@@ -126,7 +480,8 @@ paths:
 
   /v1/keys:
     get:
-      summary: List user's stored provider keys (write-only masked metadata ONLY)
+      tags: ["Key Vault Gateway (Zone 3)"]
+      summary: List user's stored provider keys (write-only masked metadata ONLY from vault.key_metadata)
       responses:
         "200":
           description: Masked key summaries; plaintext is NEVER returned
@@ -141,7 +496,8 @@ paths:
                     items:
                       $ref: "#/components/schemas/VaultKeySummary"
     post:
-      summary: Store an encrypted provider API key via isolated Key Broker
+      tags: ["Key Vault Gateway (Zone 3)"]
+      summary: Store an encrypted provider API key via isolated Key Broker (requires step-up re-auth)
       security:
         - SessionCookie: []
           CsrfHeader: []
@@ -154,17 +510,54 @@ paths:
               $ref: "#/components/schemas/CreateVaultKeyRequest"
       responses:
         "201":
-          description: Key encrypted with per-user DEK + AAD; returns masked summary only
+          description: Key encrypted in Zone 4; returns masked summary only
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/VaultKeySummary"
-        "422":
-          description: SSRF, billing-cutoff acknowledgment, or schema validation failure
+        "403":
+          description: Missing, expired, or mismatched step-up re-auth grant
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Validation failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: ["Key Vault Gateway (Zone 3)"]
+      summary: One-click crypto-shredding of user's wrapped DEK and all keys (requires step-up re-auth + typed confirmation)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [confirmation]
+              properties:
+                confirmation:
+                  type: string
+                  const: DELETE ALL MY KEYS
+      responses:
+        "200":
+          description: Wrapped DEK and encrypted key rows permanently destroyed
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [shredded, deleted_keys_count]
+                properties:
+                  shredded:
+                    type: boolean
+                  deleted_keys_count:
+                    type: integer
 
   /v1/keys/{key_id}/test:
     post:
@@ -202,8 +595,42 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
 
   /v1/keys/{key_id}:
+    put:
+      tags: ["Key Vault Gateway (Zone 3)"]
+      summary: Replace an existing stored API key via isolated Key Broker (requires step-up re-auth)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      parameters:
+        - name: key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [api_key]
+              properties:
+                api_key:
+                  type: string
+                  format: password
+                  minLength: 8
+      responses:
+        "200":
+          description: Key replaced; returns masked summary only
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VaultKeySummary"
     delete:
-      summary: Delete a single stored API key
+      tags: ["Key Vault Gateway (Zone 3)"]
+      summary: Delete a single stored API key via isolated Key Broker (requires step-up re-auth)
       security:
         - SessionCookie: []
           CsrfHeader: []
@@ -216,29 +643,19 @@ paths:
             type: string
             format: uuid
       responses:
-        "204":
-          description: Key deleted and audit-logged
-
-  /v1/keys/shred-all:
-    delete:
-      summary: One-click crypto-shredding of user's wrapped DEK and all keys
-      security:
-        - SessionCookie: []
-          CsrfHeader: []
-          ReauthHeader: []
-      responses:
         "200":
-          description: Wrapped DEK and encrypted key rows permanently destroyed
+          description: Key deleted and audit-logged
           content:
             application/json:
               schema:
                 type: object
-                required: [shredded, audit_event_id]
+                required: [key_id, deleted]
                 properties:
-                  shredded:
-                    type: boolean
-                  audit_event_id:
+                  key_id:
                     type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
 
   /v1/registry/models:
     get:
@@ -704,7 +1121,11 @@ components:
     SessionCookie:
       type: apiKey
       in: cookie
-      name: velqora_session
+      name: __Host-velqora_session
+    CsrfCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-velqora_csrf
     CsrfHeader:
       type: apiKey
       in: header
@@ -799,11 +1220,9 @@ components:
       required:
         - key_id
         - provider_id
-        - label
         - masked_preview
-        - sha256_prefix
+        - fingerprint
         - status
-        - key_version
         - created_at
       properties:
         key_id:
@@ -811,42 +1230,123 @@ components:
           format: uuid
         provider_id:
           type: string
-        label:
-          type: string
         masked_preview:
           type: string
           description: Last 4 characters only (e.g. ...9a2f)
-        sha256_prefix:
+        fingerprint:
           type: string
         status:
           type: string
-          enum: [HEALTHY, COOLING_DOWN, EXHAUSTED, INVALID]
+          enum: [active, invalid, deleted]
         key_version:
           type: integer
+          nullable: true
+        dek_version:
+          type: integer
+          nullable: true
         created_at:
           type: string
           format: date-time
 
     CreateVaultKeyRequest:
       type: object
-      required: [provider_id, label, api_key]
+      required: [provider_id, api_key]
       properties:
         provider_id:
           type: string
         label:
           type: string
-          minLength: 1
           maxLength: 64
         api_key:
           type: string
           format: password
           minLength: 8
-        custom_base_url:
+
+    GenericMessageResponse:
+      type: object
+      required: [message]
+      properties:
+        message:
           type: string
-          format: uri
-        billing_cutoff_acknowledged:
+
+    AuthSignupRequest:
+      type: object
+      required: [email, password, turnstile_token]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 12
+        turnstile_token:
+          type: string
+
+    AuthLoginRequest:
+      type: object
+      required: [email, password, turnstile_token]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+        turnstile_token:
+          type: string
+        totp_code:
+          type: string
+          nullable: true
+
+    AuthSessionResponse:
+      type: object
+      required: [user_id, csrf_token, mfa_required]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        csrf_token:
+          type: string
+        mfa_required:
           type: boolean
-          default: false
+
+    PasskeySummary:
+      type: object
+      required: [passkey_id, label, created_at]
+      properties:
+        passkey_id:
+          type: string
+          format: uuid
+        label:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+
+    SessionSummary:
+      type: object
+      required: [session_id, mfa_verified, created_at, last_seen_at, expires_at, current]
+      properties:
+        session_id:
+          type: string
+          format: uuid
+        mfa_verified:
+          type: boolean
+        user_agent:
+          type: string
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        current:
+          type: boolean
 
     Thread:
       type: object
