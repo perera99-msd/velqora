@@ -321,7 +321,7 @@ async def test_crypto_shred_destroys_dek_and_renders_backup_ciphertext_undecrypt
 
         # Even if the user re-onboards later with a fresh DEK, old backup ciphertext CANNOT decrypt
         new_store_tok = sign_service_token(priv, scope="store")
-        client.post(
+        re_stored = client.post(
             "/internal/v1/keys/store",
             json={
                 "user_id": user_id,
@@ -330,6 +330,8 @@ async def test_crypto_shred_destroys_dek_and_renders_backup_ciphertext_undecrypt
             },
             headers={"Authorization": f"Bearer {new_store_tok}"},
         )
+        assert re_stored.status_code == 201
+        assert re_stored.json()["dek_version"] == 2
         new_wrapped = repo.user_deks[user_id].wrapped_dek
         assert new_wrapped is not None
         new_dek = SecretBytes(await kms.unwrap(new_wrapped, cfg.get_key_ref(1)))

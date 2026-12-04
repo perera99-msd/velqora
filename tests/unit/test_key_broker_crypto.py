@@ -147,13 +147,28 @@ async def test_local_kms_provider_boto3_http_wire_round_trip() -> None:
                         },
                     )
                     return
-                self._send(200, {"KeyMetadata": {"KeyId": kid}})
+                key_uuid = "11111111-1111-4111-8111-111111111101"
+                self._send(
+                    200,
+                    {
+                        "KeyMetadata": {
+                            "KeyId": key_uuid,
+                            "Arn": f"arn:aws:kms:us-east-1:111122223333:key/{key_uuid}",
+                        }
+                    },
+                )
                 return
 
             if target == "TrentService.CreateKey":
+                key_uuid = "11111111-1111-4111-8111-111111111101"
                 self._send(
                     200,
-                    {"KeyMetadata": {"KeyId": "11111111-1111-4111-8111-111111111101"}},
+                    {
+                        "KeyMetadata": {
+                            "KeyId": key_uuid,
+                            "Arn": f"arn:aws:kms:us-east-1:111122223333:key/{key_uuid}",
+                        }
+                    },
                 )
                 return
 

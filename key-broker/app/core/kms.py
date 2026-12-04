@@ -94,27 +94,44 @@ class LocalKmsProvider(AwsKmsProvider):
             aws_access_key_id="local",
             aws_secret_access_key="local",  # noqa: S106 - non-secret dummy value for local-kms
         )
-        self._ensured_aliases: set[str] = set()
+        self._resolved_keys: dict[str, str] = {}
 
-    def _ensure_alias_sync(self, kms_key_id: str) -> None:
-        if kms_key_id in self._ensured_aliases or not kms_key_id.startswith("alias/"):
-            return
+    def _resolve_key_id_sync(self, kms_key_id: str) -> str:
+        if kms_key_id in self._resolved_keys:
+            return self._resolved_keys[kms_key_id]
+        if not kms_key_id.startswith("alias/"):
+            return kms_key_id
         try:
-            self._client.describe_key(KeyId=kms_key_id)
-            self._ensured_aliases.add(kms_key_id)
-            return
+            desc = self._client.describe_key(KeyId=kms_key_id)
+            meta = desc["KeyMetadata"]
+            resolved = str(meta.get("Arn") or meta["KeyId"])
+            self._resolved_keys[kms_key_id] = resolved
+            return resolved
         except ClientError:
             created = self._client.create_key(Description=f"VELQORA local-kms {kms_key_id}")
-            key_id = created["KeyMetadata"]["KeyId"]
+            meta = created["KeyMetadata"]
+            key_id = str(meta["KeyId"])
+            resolved = str(meta.get("Arn") or key_id)
             try:
                 self._client.create_alias(AliasName=kms_key_id, TargetKeyId=key_id)
             except ClientError:
                 pass
-            self._ensured_aliases.add(kms_key_id)
+            self._resolved_keys[kms_key_id] = resolved
+            return resolved
 
     def _wrap_sync(self, dek: bytes, key_ref: KeyRef) -> bytes:
-        self._ensure_alias_sync(key_ref.kms_key_id)
-        return super()._wrap_sync(dek, key_ref)
+        resolved_id = self._resolve_key_id_sync(key_ref.kms_key_id)
+        return super()._wrap_sync(
+            dek,
+            KeyRef(kms_key_id=resolved_id, key_version=key_ref.key_version),
+        )
+
+    def _unwrap_sync(self, wrapped: bytes, key_ref: KeyRef) -> bytes:
+        resolved_id = self._resolve_key_id_sync(key_ref.kms_key_id)
+        return super()._unwrap_sync(
+            wrapped,
+            KeyRef(kms_key_id=resolved_id, key_version=key_ref.key_version),
+        )
 
 
 def build_kms_provider(cfg: BrokerSettings) -> KmsProvider:

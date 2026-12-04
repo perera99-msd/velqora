@@ -147,7 +147,13 @@ class VaultRepository(Protocol):
 
     async def delete_key(self, *, user_id: str, key_id: str) -> bool: ...
 
-    async def shred_user(self, *, user_id: str) -> int: ...
+    async def shred_user(
+        self,
+        *,
+        user_id: str,
+        actor: str,
+        request_id: str,
+    ) -> int: ...
 
     async def append_audit(
         self,
@@ -226,7 +232,7 @@ class PostgresVaultRepository:
                     ON CONFLICT (user_id) DO UPDATE SET
                         wrapped_dek = EXCLUDED.wrapped_dek,
                         key_version = EXCLUDED.key_version,
-                        dek_version = EXCLUDED.dek_version,
+                        dek_version = vault.user_deks.dek_version + 1,
                         shredded_at = NULL
                     RETURNING user_id::text, wrapped_dek, key_version, dek_version,
                               created_at, shredded_at
@@ -464,7 +470,13 @@ class PostgresVaultRepository:
             )
             return True
 
-    async def shred_user(self, *, user_id: str) -> int:
+    async def shred_user(
+        self,
+        *,
+        user_id: str,
+        actor: str,
+        request_id: str,
+    ) -> int:
         async with self._engine.begin() as conn:
             await self._set_rls_user(conn, user_id)
             res = await conn.execute(
@@ -492,6 +504,15 @@ class PostgresVaultRepository:
                     """
                 ),
                 {"uid": user_id},
+            )
+            await conn.execute(
+                text(
+                    """
+                    INSERT INTO vault.key_audit_log (event, user_id, key_id, actor, request_id)
+                    VALUES ('shred', CAST(:uid AS uuid), NULL, :actor, :req_id)
+                    """
+                ),
+                {"uid": user_id, "actor": actor, "req_id": request_id},
             )
             return deleted_count
 
@@ -548,11 +569,12 @@ class InMemoryVaultRepository:
         now = datetime.now(UTC)
         existing = self.user_deks.get(user_id)
         created = existing.created_at if existing else now
+        effective_dek_version = (existing.dek_version + 1) if existing else dek_version
         row = UserDekRow(
             user_id=user_id,
             wrapped_dek=wrapped_dek,
             key_version=key_version,
-            dek_version=dek_version,
+            dek_version=effective_dek_version,
             created_at=created,
             shredded_at=None,
         )
@@ -657,7 +679,13 @@ class InMemoryVaultRepository:
         km.status = "deleted"
         return True
 
-    async def shred_user(self, *, user_id: str) -> int:
+    async def shred_user(
+        self,
+        *,
+        user_id: str,
+        actor: str,
+        request_id: str,
+    ) -> int:
         to_remove = [kid for kid, row in self.vault_keys.items() if row.user_id == user_id]
         for kid in to_remove:
             del self.vault_keys[kid]
@@ -668,6 +696,16 @@ class InMemoryVaultRepository:
         for km in self.key_metadata.values():
             if km.user_id == user_id:
                 km.status = "deleted"
+        self.audit_log.append(
+            AuditLogEntry(
+                event="shred",
+                user_id=user_id,
+                key_id=None,
+                actor=actor,
+                request_id=request_id,
+                ts=datetime.now(UTC),
+            )
+        )
         return len(to_remove)
 
     async def append_audit(
@@ -946,12 +984,8 @@ class BrokerVaultService:
         actor: str,
         request_id: str,
     ) -> int:
-        deleted_count = await self._repo.shred_user(user_id=user_id)
-        await self._repo.append_audit(
-            event="shred",
+        return await self._repo.shred_user(
             user_id=user_id,
-            key_id=None,
             actor=actor,
             request_id=request_id,
         )
-        return deleted_count

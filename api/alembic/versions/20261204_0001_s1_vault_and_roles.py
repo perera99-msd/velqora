@@ -19,7 +19,6 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Create vault schema, tables, append-only audit trigger, roles, and RLS policies."""
-    op.execute("CREATE EXTENSION IF NOT EXISTS pgcrypto;")
     op.execute("CREATE SCHEMA IF NOT EXISTS app;")
     op.execute("CREATE SCHEMA IF NOT EXISTS vault;")
 
@@ -40,6 +39,9 @@ def upgrade() -> None:
           IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'velqora_broker') THEN
             CREATE ROLE velqora_broker LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY' IN ROLE broker_role;
           END IF;
+        EXCEPTION
+          WHEN insufficient_privilege THEN
+            NULL;
         END
         $$;
         """
