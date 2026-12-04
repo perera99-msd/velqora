@@ -9,6 +9,6 @@
     { "root": "key-broker" },
     { "root": "mock-server" },
     { "root": "scripts" },
-    { "root": "tests", "extraPaths": ["scripts"] }
+    { "root": "tests", "extraPaths": ["scripts", "key-broker", "key-broker/scripts"] }
   ]
 }

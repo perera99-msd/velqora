@@ -487,6 +487,218 @@ paths:
               schema:
                 type: string
 
+  /internal/health:
+    get:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Internal-only Key Broker liveness, kill-switch, and memory-hardening status
+      security: []
+      responses:
+        "200":
+          description: Key Broker health status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, service, version, trust_zone, kill_switch_active, core_dumps_disabled]
+                properties:
+                  status:
+                    type: string
+                  service:
+                    type: string
+                  version:
+                    type: string
+                  trust_zone:
+                    type: string
+                  kill_switch_active:
+                    type: boolean
+                  core_dumps_disabled:
+                    type: boolean
+
+  /internal/v1/keys/store:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Envelope-encrypt and store a new user API key inside Trust Zone 4
+      security:
+        - InternalServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalStoreKeyRequest"
+      responses:
+        "201":
+          description: Key encrypted and stored; returns write-only metadata and versions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalKeyStoredResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "422":
+          description: Validation error (never echoes secret input)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "503":
+          description: Key Broker kill-switch active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
+  /internal/v1/keys/replace:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Replace an existing stored API key with a fresh nonce and re-encrypted ciphertext
+      security:
+        - InternalServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalReplaceKeyRequest"
+      responses:
+        "200":
+          description: Key replaced; returns updated write-only metadata and versions
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalKeyStoredResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "404":
+          description: Key not found for user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "422":
+          description: Validation error (never echoes secret input)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "503":
+          description: Key Broker kill-switch active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
+  /internal/v1/keys/unwrap-for-call:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Ephemerally unwrap one stored API key for a single authenticated Gateway outbound call
+      security:
+        - InternalServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalUnwrapKeyRequest"
+      responses:
+        "200":
+          description: Plaintext returned strictly to authenticated Gateway for a single outbound call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalUnwrapKeyResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "403":
+          description: Provider mismatch or key inactive
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "404":
+          description: Key or active user DEK not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "503":
+          description: Key Broker kill-switch active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
+  /internal/v1/keys/delete:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Delete a single key ciphertext row and mark its metadata deleted
+      security:
+        - InternalServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalDeleteKeyRequest"
+      responses:
+        "200":
+          description: Key deleted and audited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalDeleteKeyResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "404":
+          description: Key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
+  /internal/v1/users/{user_id}/shred:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Atomically crypto-shred a user's wrapped DEK and all encrypted key rows
+      security:
+        - InternalServiceBearer: []
+      parameters:
+        - name: user_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: User wrapped DEK destroyed, vault_keys deleted, key_metadata marked deleted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalShredUserResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
 components:
   securitySchemes:
     SessionCookie:
@@ -505,6 +717,10 @@ components:
       type: http
       scheme: bearer
       bearerFormat: vq_<scoped-token>
+    InternalServiceBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: EdDSA-JWT (aud=key-broker, sub=api, exp<=60s, jti)
 
   schemas:
     HealthResponse:
@@ -809,3 +1025,128 @@ components:
           type: array
           items:
             type: object
+
+    InternalErrorResponse:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+
+    InternalStoreKeyRequest:
+      type: object
+      required: [user_id, provider_id, plaintext]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+        plaintext:
+          type: string
+          format: password
+          minLength: 8
+
+    InternalReplaceKeyRequest:
+      type: object
+      required: [user_id, key_id, plaintext]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        key_id:
+          type: string
+          format: uuid
+        plaintext:
+          type: string
+          format: password
+          minLength: 8
+
+    InternalKeyStoredResponse:
+      type: object
+      required: [key_id, masked_preview, fingerprint, key_version, dek_version]
+      properties:
+        key_id:
+          type: string
+          format: uuid
+        masked_preview:
+          type: string
+        fingerprint:
+          type: string
+        key_version:
+          type: integer
+        dek_version:
+          type: integer
+
+    InternalUnwrapKeyRequest:
+      type: object
+      required: [user_id, key_id, provider_id]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        key_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+          minLength: 1
+          maxLength: 64
+
+    InternalUnwrapKeyResponse:
+      type: object
+      required: [key_id, provider_id, plaintext, key_version, dek_version]
+      properties:
+        key_id:
+          type: string
+          format: uuid
+        provider_id:
+          type: string
+        plaintext:
+          type: string
+          format: password
+        key_version:
+          type: integer
+        dek_version:
+          type: integer
+
+    InternalDeleteKeyRequest:
+      type: object
+      required: [user_id, key_id]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        key_id:
+          type: string
+          format: uuid
+
+    InternalDeleteKeyResponse:
+      type: object
+      required: [key_id, deleted]
+      properties:
+        key_id:
+          type: string
+          format: uuid
+        deleted:
+          type: boolean
+
+    InternalShredUserResponse:
+      type: object
+      required: [user_id, shredded, deleted_keys_count]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        shredded:
+          type: boolean
+        deleted_keys_count:
+          type: integer

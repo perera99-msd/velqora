@@ -1,10 +1,53 @@
-"""Shared pytest configuration: expose repo scripts/ on the import path."""
+"""Shared pytest configuration and deterministic test fixtures."""
 
 from __future__ import annotations
 
+import base64
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
-if str(SCRIPTS_DIR) not in sys.path:
-    sys.path.insert(0, str(SCRIPTS_DIR))
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+if TYPE_CHECKING:
+    from app.core.config import KeyRef
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = REPO_ROOT / "scripts"
+KEY_BROKER_DIR = REPO_ROOT / "key-broker"
+
+for p in (str(SCRIPTS_DIR), str(KEY_BROKER_DIR)):
+    if p not in sys.path:
+        sys.path.insert(0, p)
+
+
+class StubLocalKms:
+    """In-process deterministic KMS test double tracking key_version wrapping."""
+
+    def __init__(self) -> None:
+        self.wrap_calls = 0
+        self.unwrap_calls = 0
+
+    async def wrap(self, dek: bytes, key_ref: KeyRef) -> bytes:
+        self.wrap_calls += 1
+        kv = key_ref.key_version
+        return f"v{kv}:".encode("ascii") + base64.b64encode(dek)
+
+    async def unwrap(self, wrapped: bytes, key_ref: KeyRef) -> bytes:
+        self.unwrap_calls += 1
+        kv = key_ref.key_version
+        prefix = f"v{kv}:".encode("ascii")
+        if not wrapped.startswith(prefix):
+            raise ValueError("KMS key_version mismatch")
+        return base64.b64decode(wrapped[len(prefix) :])
+
+
+def generate_ed25519_pair() -> tuple[Ed25519PrivateKey, str]:
+    """Generate an Ed25519 private key and its base64url public key string."""
+    priv = Ed25519PrivateKey.generate()
+    pub_raw = priv.public_key().public_bytes(
+        encoding=Encoding.Raw, format=PublicFormat.Raw
+    )
+    pub_b64 = base64.urlsafe_b64encode(pub_raw).rstrip(b"=").decode("ascii")
+    return priv, pub_b64

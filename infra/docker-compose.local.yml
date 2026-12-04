@@ -31,6 +31,24 @@ services:
       retries: 10
     networks:
       - edge_net
+      - vault_net
+
+  local-kms:
+    image: nsmithuk/local-kms:latest
+    container_name: velqora-local-kms
+    expose:
+      - "8080"
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      PORT: "8080"
+      KMS_ACCOUNT_ID: "111122223333"
+      KMS_REGION: us-east-1
+      KMS_SEED_PATH: /init/seed.yaml
+    volumes:
+      - ./local-kms/seed.yaml:/init/seed.yaml:ro
+    networks:
+      - kms_net
 
   mock-server:
     build:
@@ -50,15 +68,25 @@ services:
       - "8010"
     environment:
       APP_ENV: local
-      BROKER_DATABASE_URL: postgresql+asyncpg://velqora_broker:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
-      KEY_BROKER_INTERNAL_TOKEN: CHANGE_ME_LOCAL_ONLY
+      BROKER_DATABASE_URL: postgresql+asyncpg://broker_role:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
+      REDIS_URL: redis://redis:6379/1
+      KMS_PROVIDER: local
+      KMS_REGION: us-east-1
+      LOCAL_KMS_ENDPOINT_URL: http://local-kms:8080
+      KMS_CURRENT_KEY_VERSION: "1"
+      KMS_KEY_VERSIONS_JSON: '{"1":"alias/velqora-root-v1","2":"alias/velqora-root-v2"}'
+      SERVICE_AUTH_PUBLIC_KEY: ${SERVICE_AUTH_PUBLIC_KEY:-}
       KEY_BROKER_KILL_SWITCH: "false"
-      KMS_KEY_URI: local-dev-kms://CHANGE_ME_LOCAL_ONLY
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+      local-kms:
+        condition: service_started
     networks:
       - vault_net
+      - kms_net
 
   api:
     build:
@@ -68,10 +96,9 @@ services:
       - "8000:8000"
     environment:
       APP_ENV: local
-      DATABASE_URL: postgresql+asyncpg://velqora_app:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
+      DATABASE_URL: postgresql+asyncpg://web_role:CHANGE_ME_LOCAL_ONLY@postgres:5432/velqora
       REDIS_URL: redis://redis:6379/0
       KEY_BROKER_URL: http://key-broker:8010
-      KEY_BROKER_INTERNAL_TOKEN: CHANGE_ME_LOCAL_ONLY
       MOCK_PROVIDER_URL: http://mock-server:8090
       REGISTRY_DIR: /registry
     volumes:
@@ -91,5 +118,8 @@ networks:
   edge_net:
     driver: bridge
   vault_net:
+    driver: bridge
+    internal: true
+  kms_net:
     driver: bridge
     internal: true
