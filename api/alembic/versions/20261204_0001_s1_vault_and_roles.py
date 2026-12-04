@@ -19,8 +19,24 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Create vault schema, tables, append-only audit trigger, roles, and RLS policies."""
-    op.execute("CREATE SCHEMA IF NOT EXISTS app;")
-    op.execute("CREATE SCHEMA IF NOT EXISTS vault;")
+    op.execute(
+        """
+        DO $$
+        BEGIN
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.schemata WHERE schema_name = 'app'
+          ) THEN
+            CREATE SCHEMA app;
+          END IF;
+          IF NOT EXISTS (
+            SELECT 1 FROM information_schema.schemata WHERE schema_name = 'vault'
+          ) THEN
+            CREATE SCHEMA vault;
+          END IF;
+        END
+        $$;
+        """
+    )
 
     # Ensure least-privilege roles exist idempotently across fresh and bootstrapped DBs
     op.execute(
