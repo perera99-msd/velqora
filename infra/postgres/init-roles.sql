@@ -1,4 +1,4 @@
--- VELQORA Sprint 0 PostgreSQL Role & Schema Isolation Bootstrap
+-- VELQORA PostgreSQL Role & Schema Isolation Bootstrap
 -- Owner: Track 1 (Security, Vault & Infrastructure)
 -- Reference: docs/adr/ADR-004-vector-store-and-rls.md
 
@@ -15,38 +15,32 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'velqora_migrator') THEN
     CREATE ROLE velqora_migrator LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY';
   END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'web_role') THEN
+    CREATE ROLE web_role LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'broker_role') THEN
+    CREATE ROLE broker_role LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY';
+  END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'velqora_app') THEN
-    CREATE ROLE velqora_app LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY';
+    CREATE ROLE velqora_app LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY' IN ROLE web_role;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'velqora_broker') THEN
-    CREATE ROLE velqora_broker LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY';
+    CREATE ROLE velqora_broker LOGIN PASSWORD 'CHANGE_ME_LOCAL_ONLY' IN ROLE broker_role;
   END IF;
 END
 $$;
 
--- Migrator owns schemas during Alembic runs
+-- Migrator owns schemas during Alembic runs (and needs CREATE on public in PG15+ for alembic_version)
 ALTER SCHEMA app OWNER TO velqora_migrator;
 ALTER SCHEMA vault OWNER TO velqora_migrator;
+GRANT USAGE, CREATE ON SCHEMA public TO velqora_migrator;
 
--- Gateway role (velqora_app): access ONLY to app schema, ZERO access to vault
-GRANT USAGE ON SCHEMA app TO velqora_app;
-REVOKE ALL ON SCHEMA vault FROM velqora_app;
+-- Web / API gateway role: full access to app schema, metadata-only SELECT on vault (granted per-table in Alembic)
+GRANT USAGE ON SCHEMA app TO web_role, velqora_app;
+GRANT USAGE ON SCHEMA vault TO web_role, velqora_app;
+REVOKE ALL ON SCHEMA app FROM PUBLIC;
 REVOKE ALL ON SCHEMA vault FROM PUBLIC;
 
--- Key Broker role (velqora_broker): access ONLY to vault schema, ZERO access to app
-GRANT USAGE ON SCHEMA vault TO velqora_broker;
-REVOKE ALL ON SCHEMA app FROM velqora_broker;
-REVOKE ALL ON SCHEMA app FROM PUBLIC;
-
--- Default privileges for tables created by velqora_migrator in Sprint 1+
-ALTER DEFAULT PRIVILEGES FOR ROLE velqora_migrator IN SCHEMA app
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO velqora_app;
-
-ALTER DEFAULT PRIVILEGES FOR ROLE velqora_migrator IN SCHEMA vault
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO velqora_broker;
-
--- Sprint 1+ Alembic tables MUST enable & force RLS on tenant-owned tables:
---   ALTER TABLE app.rag_chunks ENABLE ROW LEVEL SECURITY;
---   ALTER TABLE app.rag_chunks FORCE ROW LEVEL SECURITY;
---   CREATE POLICY rag_chunks_tenant_isolation ON app.rag_chunks
---     USING (user_id = NULLIF(current_setting('app.current_user_id', true), '')::uuid);
+-- Key Broker role: ZERO access to app schema
+GRANT USAGE ON SCHEMA vault TO broker_role, velqora_broker;
+REVOKE ALL ON SCHEMA app FROM broker_role, velqora_broker;

@@ -59,3 +59,17 @@ All non-2xx JSON errors follow a uniform structure:
   }
 }
 ```
+
+---
+
+## 6. Zone 4 Internal Key Broker API (`/internal/v1/*`)
+
+Never exposed publicly (`vault_net` only). Every request from `api/` carries `Authorization: Bearer <EdDSA-JWT>` signed with Ed25519 (`aud="key-broker"`, `sub="api"`, `exp - iat <= 60s`, unique `jti` checked against Redis replay cache, and endpoint-specific `scope`):
+
+| Endpoint | Required Scope | Purpose |
+| :--- | :--- | :--- |
+| `POST /internal/v1/keys/store` | `store` | Generates per-user DEK (if absent), encrypts key with AES-256-GCM + length-prefixed AAD, returns `key_id`, `masked_preview`, `fingerprint`, `key_version`, `dek_version` |
+| `POST /internal/v1/keys/replace` | `replace` | Re-encrypts existing `key_id` with a fresh 96-bit nonce and updates masked metadata |
+| `POST /internal/v1/keys/unwrap-for-call` | `unwrap` | Verifies stored `provider_id` BEFORE decrypt, checks sliding-window decrypt rate, lazily re-wraps older DEKs, returns plaintext for one outbound HTTP call only |
+| `POST /internal/v1/keys/delete` | `delete` | Deletes `vault_keys` row, marks `key_metadata.status = 'deleted'`, writes immutable audit entry |
+| `POST /internal/v1/users/{user_id}/shred` | `shred` | Atomically destroys `wrapped_dek`, deletes all `vault_keys`, marks metadata `deleted`, logs `'shred'` |

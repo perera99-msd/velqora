@@ -9,7 +9,7 @@ WORKDIR /app
 RUN groupadd --system velqora_broker && useradd --system --gid velqora_broker --create-home velqora_broker
 
 COPY pyproject.toml ./
-RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic pydantic-settings cryptography sqlalchemy asyncpg
+RUN pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic pydantic-settings cryptography boto3 httpx redis "sqlalchemy[asyncio]" asyncpg
 
 COPY . .
 RUN chown -R velqora_broker:velqora_broker /app

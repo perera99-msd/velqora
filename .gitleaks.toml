@@ -40,9 +40,10 @@ regex = '''thsk-[A-Za-z0-9_-]{24,}'''
 tags = ["key", "tokenhub"]
 
 [allowlist]
-description = "Allow explicit local placeholders and config rule definitions"
+description = "Allow explicit local placeholders, config rules, and public local-kms dev seed"
 paths = [
   '''^\.gitleaks\.toml$''',
+  '''^infra/local-kms/seed\.yaml$''',
 ]
 regexes = [
   '''CHANGE_ME_LOCAL_ONLY''',

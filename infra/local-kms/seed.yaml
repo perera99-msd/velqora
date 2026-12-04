@@ -1,0 +1,23 @@
+# Non-production local development seed for nsmithuk/local-kms container.
+# NEVER reuse these deterministic test backing keys outside local Docker or CI.
+Keys:
+  Symmetric:
+    Aes:
+      - Metadata:
+          KeyId: 11111111-1111-4111-8111-111111111101
+          Description: "VELQORA local-dev root key v1"
+          Origin: EXTERNAL
+        BackingKeys:
+          - 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+      - Metadata:
+          KeyId: 11111111-1111-4111-8111-111111111102
+          Description: "VELQORA local-dev root key v2 (rotation testing)"
+          Origin: EXTERNAL
+        BackingKeys:
+          - 1f1e1d1c1b1a191817161514131211100f0e0d0c0b0a09080706050403020100
+
+Aliases:
+  - AliasName: alias/velqora-root-v1
+    TargetKeyId: 11111111-1111-4111-8111-111111111101
+  - AliasName: alias/velqora-root-v2
+    TargetKeyId: 11111111-1111-4111-8111-111111111102
