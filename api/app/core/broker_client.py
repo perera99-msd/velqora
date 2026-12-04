@@ -1,0 +1,190 @@
+"""Authenticated Gateway client for the Zone 4 Isolated Key Broker."""
+
+from __future__ import annotations
+
+import base64
+import json
+import time
+import uuid
+from typing import Any, Literal
+
+import httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred"]
+
+
+class BrokerClientError(RuntimeError):
+    """Raised when the isolated Key Broker returns an error or is unreachable."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+        self.message = message
+
+
+def _b64url_encode(data: bytes) -> str:
+    return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
+
+
+def _b64url_decode(segment: str) -> bytes:
+    padding = "=" * (-len(segment) % 4)
+    return base64.urlsafe_b64decode(segment + padding)
+
+
+def load_private_key(b64_raw: str) -> Ed25519PrivateKey:
+    raw = _b64url_decode(b64_raw.strip())
+    if len(raw) != 32:
+        raise ValueError("SERVICE_AUTH_PRIVATE_KEY must decode to 32 raw Ed25519 bytes")
+    return Ed25519PrivateKey.from_private_bytes(raw)
+
+
+def mint_broker_token(
+    private_key: Ed25519PrivateKey,
+    *,
+    scope: ServiceScope,
+    ttl_seconds: int = 30,
+) -> str:
+    """Sign a short-lived Ed25519 JWT (aud=key-broker, sub=api, exp<=60s, jti)."""
+    if not 1 <= ttl_seconds <= 60:
+        raise ValueError("Service token TTL must be between 1 and 60 seconds")
+    now = int(time.time())
+    header = {"alg": "EdDSA", "typ": "JWT"}
+    payload = {
+        "aud": "key-broker",
+        "sub": "api",
+        "scope": scope,
+        "iat": now,
+        "exp": now + ttl_seconds,
+        "jti": str(uuid.uuid4()),
+    }
+    signing_input = (
+        f"{_b64url_encode(json.dumps(header, separators=(',', ':')).encode('utf-8'))}."
+        f"{_b64url_encode(json.dumps(payload, separators=(',', ':')).encode('utf-8'))}"
+    )
+    signature = private_key.sign(signing_input.encode("ascii"))
+    return f"{signing_input}.{_b64url_encode(signature)}"
+
+
+class BrokerClient:
+    """Async HTTP client talking exclusively to Zone 4 (key-broker/) with Ed25519 tokens."""
+
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        private_key_b64: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._private_key_b64 = private_key_b64.strip()
+        self._transport = transport
+
+    def _mint_headers(self, scope: ServiceScope, request_id: str) -> dict[str, str]:
+        if not self._private_key_b64 or self._private_key_b64 == "CHANGE_ME_LOCAL_ONLY":
+            raise BrokerClientError(503, "BROKER_UNCONFIGURED", "Service signing key missing")
+        priv = load_private_key(self._private_key_b64)
+        token = mint_broker_token(priv, scope=scope)
+        return {
+            "Authorization": f"Bearer {token}",
+            "X-Request-Id": request_id,
+        }
+
+    async def _post(
+        self,
+        path: str,
+        *,
+        scope: ServiceScope,
+        request_id: str,
+        json_body: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        headers = self._mint_headers(scope, request_id)
+        try:
+            async with httpx.AsyncClient(
+                base_url=self._base_url,
+                timeout=5.0,
+                follow_redirects=False,
+                transport=self._transport,
+            ) as client:
+                resp = await client.post(path, json=json_body, headers=headers)
+        except httpx.HTTPError as exc:
+            raise BrokerClientError(503, "BROKER_UNREACHABLE", "Key Broker unavailable") from exc
+
+        if resp.status_code >= 400:
+            code = "BROKER_ERROR"
+            msg = "Key Broker rejected request"
+            if resp.headers.get("content-type", "").startswith("application/json"):
+                try:
+                    err = resp.json().get("error", {})
+                    code = str(err.get("code", code))
+                    msg = str(err.get("message", msg))
+                except (ValueError, AttributeError):
+                    code = "BROKER_ERROR"
+            raise BrokerClientError(resp.status_code, code, msg)
+        return dict(resp.json())
+
+    async def store_key(
+        self,
+        *,
+        user_id: str,
+        provider_id: str,
+        plaintext: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/v1/keys/store",
+            scope="store",
+            request_id=request_id,
+            json_body={
+                "user_id": user_id,
+                "provider_id": provider_id,
+                "plaintext": plaintext,
+            },
+        )
+
+    async def replace_key(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        plaintext: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/v1/keys/replace",
+            scope="replace",
+            request_id=request_id,
+            json_body={
+                "user_id": user_id,
+                "key_id": key_id,
+                "plaintext": plaintext,
+            },
+        )
+
+    async def delete_key(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/v1/keys/delete",
+            scope="delete",
+            request_id=request_id,
+            json_body={"user_id": user_id, "key_id": key_id},
+        )
+
+    async def shred_user(
+        self,
+        *,
+        user_id: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            f"/internal/v1/users/{user_id}/shred",
+            scope="shred",
+            request_id=request_id,
+            json_body=None,
+        )

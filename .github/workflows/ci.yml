@@ -39,7 +39,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install Ruff and test dependencies
-        run: pip install --no-cache-dir ruff pytest pytest-asyncio jsonschema fastapi httpx pydantic-settings cryptography boto3 redis "sqlalchemy[asyncio]" asyncpg
+        run: pip install --no-cache-dir ruff pytest pytest-asyncio jsonschema fastapi httpx "pydantic[email]" pydantic-settings cryptography argon2-cffi pyotp webauthn boto3 redis "sqlalchemy[asyncio]" asyncpg
       - name: Run Ruff check and format check
         run: |
           ruff check api key-broker mock-server scripts tests
@@ -88,7 +88,7 @@ jobs:
       - name: Install PostgreSQL client & Python dependencies
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
-          pip install --no-cache-dir alembic psycopg2-binary fastapi httpx pydantic-settings cryptography boto3 redis "sqlalchemy[asyncio]" asyncpg pytest pytest-asyncio jsonschema
+          pip install --no-cache-dir alembic psycopg2-binary fastapi httpx "pydantic[email]" pydantic-settings cryptography argon2-cffi pyotp webauthn boto3 redis "sqlalchemy[asyncio]" asyncpg pytest pytest-asyncio jsonschema
       - name: Bootstrap roles & verify reversible Alembic migration
         env:
           PGPASSWORD: CHANGE_ME_LOCAL_ONLY

@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from app.core.config import settings
+from .config import settings
 
 
 def load_feature_flags(registry_dir: Path | None = None) -> dict[str, Any]:

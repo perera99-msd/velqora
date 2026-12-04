@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 from pathlib import Path
+from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,9 +17,72 @@ class GatewaySettings(BaseSettings):
 
     app_name: str = "velqora-api"
     app_env: str = "local"
-    app_version: str = "0.1.0-sprint0"
+    app_version: str = "0.1.0-sprint1"
     log_level: str = "INFO"
     registry_dir: Path = Path("../registry")
+
+    database_url: str = "postgresql+asyncpg://web_role:CHANGE_ME_LOCAL_ONLY@localhost:5432/velqora"
+    redis_url: str = "redis://localhost:6379/0"
+
+    key_broker_url: str = "http://localhost:8010"
+    service_auth_private_key: str = ""
+
+    session_cookie_name: str = "__Host-velqora_session"
+    csrf_cookie_name: str = "__Host-velqora_csrf"
+    session_idle_timeout_seconds: int = 43200
+    session_absolute_timeout_seconds: int = 604800
+    reauth_ttl_seconds: int = 300
+
+    auth_totp_encryption_key: str = ""
+    csrf_secret_key: str = ""
+    allowed_origins_csv: str = "http://localhost:3000,https://velqora.invalid"
+
+    turnstile_mode: Literal["cloudflare", "mock"] = "cloudflare"
+    turnstile_secret_key: str = ""
+    turnstile_verify_url: str = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+
+    webauthn_rp_id: str = "localhost"
+    webauthn_rp_name: str = "VELQORA"
+    webauthn_origin: str = "http://localhost:3000"
+
+    auth_rate_limit_window_seconds: int = 60
+    auth_rate_limit_ip_max: int = 20
+    auth_rate_limit_account_max: int = 10
+    auth_lockout_threshold: int = 5
+    auth_lockout_base_seconds: int = 30
+
+    argon2_time_cost: int = 2
+    argon2_memory_cost: int = 19456
+    argon2_parallelism: int = 1
+
+    email_provider: Literal["console", "mailpit"] = "console"
+    mailpit_host: str = "localhost"
+    mailpit_port: int = 1025
+    email_from: str = "security@velqora.invalid"
+
+    @property
+    def allowed_origins(self) -> set[str]:
+        return {o.strip().rstrip("/") for o in self.allowed_origins_csv.split(",") if o.strip()}
+
+    def resolve_totp_key(self) -> bytes:
+        raw = self.auth_totp_encryption_key.strip()
+        if raw and raw != "CHANGE_ME_LOCAL_ONLY":
+            padding = "=" * (-len(raw) % 4)
+            decoded = base64.urlsafe_b64decode(raw + padding)
+            if len(decoded) != 32:
+                raise ValueError("AUTH_TOTP_ENCRYPTION_KEY must decode to 32 bytes")
+            return decoded
+        if self.app_env not in {"local", "test"}:
+            raise RuntimeError("AUTH_TOTP_ENCRYPTION_KEY must be set outside local/test")
+        return hashlib.sha256(b"velqora-local-dev-totp-key").digest()
+
+    def resolve_csrf_secret(self) -> bytes:
+        raw = self.csrf_secret_key.strip()
+        if raw and raw != "CHANGE_ME_LOCAL_ONLY":
+            return raw.encode("utf-8")
+        if self.app_env not in {"local", "test"}:
+            raise RuntimeError("CSRF_SECRET_KEY must be set outside local/test")
+        return hashlib.sha256(b"velqora-local-dev-csrf-secret").digest()
 
 
 settings = GatewaySettings()

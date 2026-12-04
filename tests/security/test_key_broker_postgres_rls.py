@@ -253,3 +253,176 @@ async def test_live_local_kms_postgres_redis_round_trip_rewrap_and_shred() -> No
     finally:
         await redis_client.aclose()
         await repo.close()
+
+
+@pytest.mark.asyncio
+async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
+    """Verify web_role/broker_role isolation on app auth tables + live BrokerClient flow."""
+    web_conn = await _connect_or_skip(WEB_DSN)
+    broker_conn = await asyncpg.connect(BROKER_DSN, timeout=2)
+
+    try:
+        # 1. broker_role MUST get permission denied on all app auth tables
+        for tbl in (
+            "app.users",
+            "app.user_credentials",
+            "app.totp_secrets",
+            "app.passkeys",
+            "app.sessions",
+            "app.reauth_grants",
+        ):
+            with pytest.raises(asyncpg.InsufficientPrivilegeError):
+                await broker_conn.fetch(f"SELECT * FROM {tbl} LIMIT 1")
+    finally:
+        await web_conn.close()
+        await broker_conn.close()
+
+    import httpx
+    from app.main import create_app as create_broker_app
+    from conftest import export_ed25519_private_b64, generate_ed25519_pair
+    from fastapi.testclient import TestClient
+
+    from api.app.core.broker_client import BrokerClient
+    from api.app.core.config import GatewaySettings
+    from api.app.core.email import ConsoleEmailProvider
+    from api.app.core.passwords import PasswordService
+    from api.app.core.rate_limit import RedisAuthRateLimiter
+    from api.app.core.turnstile import MockTurnstileVerifier
+    from api.app.core.webauthn_service import RedisChallengeStore
+    from api.app.db.auth_repository import PostgresAuthRepository
+    from api.app.main import create_app as create_api_app
+
+    priv, pub_b64 = generate_ed25519_pair()
+    priv_b64 = export_ed25519_private_b64(priv)
+    broker_async_dsn = BROKER_DSN.replace("postgresql://", "postgresql+asyncpg://", 1)
+    web_async_dsn = WEB_DSN.replace("postgresql://", "postgresql+asyncpg://", 1)
+
+    broker_cfg = BrokerSettings(
+        kms_provider="local",
+        local_kms_endpoint_url=LOCAL_KMS_URL,
+        broker_database_url=broker_async_dsn,
+        redis_url=REDIS_URL,
+        service_auth_public_key=pub_b64,
+    )
+    broker_app = create_broker_app(cfg=broker_cfg)
+
+    api_cfg = GatewaySettings(
+        app_env="test",
+        database_url=web_async_dsn,
+        redis_url=REDIS_URL,
+        allowed_origins_csv="http://localhost:3000",
+        turnstile_mode="mock",
+        service_auth_private_key=priv_b64,
+        argon2_time_cost=1,
+        argon2_memory_cost=8192,
+        argon2_parallelism=1,
+    )
+    auth_repo = PostgresAuthRepository(web_async_dsn)
+    redis_client = aioredis.from_url(REDIS_URL, decode_responses=True)
+    api_app = create_api_app(
+        cfg=api_cfg,
+        auth_repo=auth_repo,
+        turnstile=MockTurnstileVerifier(app_env="test"),
+        rate_limiter=RedisAuthRateLimiter(redis_client),
+        email_provider=ConsoleEmailProvider(),
+        broker_client=BrokerClient(
+            base_url="http://key-broker.test",
+            private_key_b64=priv_b64,
+            transport=httpx.ASGITransport(app=broker_app),
+        ),
+        challenge_store=RedisChallengeStore(redis_client),
+        password_service=PasswordService(time_cost=1, memory_cost=8192, parallelism=1),
+    )
+
+    origin = "http://localhost:3000"
+    email_a = f"pg-a-{uuid.uuid4().hex[:8]}@example.com"
+
+    # Enter broker lifespan, then mount api_app via TestClient
+    async with broker_app.router.lifespan_context(broker_app):  # type: ignore[arg-type]
+        with TestClient(api_app, base_url="https://testserver") as client:
+            client.post(
+                "/v1/auth/signup",
+                json={
+                    "email": email_a,
+                    "password": "CorrectHorseBattery99!",
+                    "turnstile_token": "mock-turnstile-pass",
+                },
+                headers={"Origin": origin},
+            )
+            login = client.post(
+                "/v1/auth/login",
+                json={
+                    "email": email_a,
+                    "password": "CorrectHorseBattery99!",
+                    "turnstile_token": "mock-turnstile-pass",
+                },
+                headers={"Origin": origin},
+            )
+            assert login.status_code == 200
+            csrf = login.json()["csrf_token"]
+
+            reauth = client.post(
+                "/v1/auth/reauth",
+                json={"method": "password", "assertion": "CorrectHorseBattery99!"},
+                headers={"Origin": origin, "X-CSRF-Token": csrf},
+            )
+            grant = reauth.json()["reauth_token"]
+            csrf = reauth.json()["csrf_token"]
+
+            stored = client.post(
+                "/v1/keys",
+                json={"provider_id": "groq", "api_key": "gsk_live_pg_test_8888"},
+                headers={
+                    "Origin": origin,
+                    "X-CSRF-Token": csrf,
+                    "X-Reauth-Token": grant,
+                },
+            )
+            assert stored.status_code == 201
+            kid = stored.json()["key_id"]
+
+            listed = client.get("/v1/keys")
+            assert listed.status_code == 200
+            assert any(
+                k["key_id"] == kid and k["masked_preview"] == "...8888"
+                for k in listed.json()["keys"]
+            )
+
+            replaced = client.put(
+                f"/v1/keys/{kid}",
+                json={"api_key": "gsk_live_pg_rot_9999"},
+                headers={
+                    "Origin": origin,
+                    "X-CSRF-Token": csrf,
+                    "X-Reauth-Token": grant,
+                },
+            )
+            assert (
+                replaced.status_code == 200
+                and replaced.json()["masked_preview"] == "...9999"
+            )
+
+            deleted = client.delete(
+                f"/v1/keys/{kid}",
+                headers={
+                    "Origin": origin,
+                    "X-CSRF-Token": csrf,
+                    "X-Reauth-Token": grant,
+                },
+            )
+            assert deleted.status_code == 200
+
+            shredded = client.request(
+                "DELETE",
+                "/v1/keys",
+                json={"confirmation": "DELETE ALL MY KEYS"},
+                headers={
+                    "Origin": origin,
+                    "X-CSRF-Token": csrf,
+                    "X-Reauth-Token": grant,
+                },
+            )
+            assert shredded.status_code == 200 and shredded.json()["shredded"] is True
+
+    await redis_client.aclose()
+    await auth_repo.close()

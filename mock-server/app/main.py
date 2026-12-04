@@ -356,3 +356,56 @@ async def mock_internal_shred(
         status_code=200,
         content={"user_id": user_id, "shredded": True, "deleted_keys_count": len(to_delete)},
     )
+
+
+# ---------------------------------------------------------------------------
+# Public Auth & Key Vault Gateway contract stubs (synced with docs/openapi/v1.yaml)
+# ---------------------------------------------------------------------------
+@app.post("/v1/auth/signup", status_code=202)
+async def mock_auth_signup() -> JSONResponse:
+    return JSONResponse(
+        status_code=202,
+        content={"message": "If eligible, a verification link has been sent."},
+    )
+
+
+@app.post("/v1/auth/login")
+async def mock_auth_login() -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "user_id": str(uuid.uuid4()),
+            "csrf_token": "mock-csrf-token",
+            "mfa_required": False,
+        },
+    )
+
+
+@app.post("/v1/auth/reauth")
+async def mock_auth_reauth() -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={"reauth_token": "mock-reauth-token", "expires_in_seconds": 300},
+    )
+
+
+@app.get("/v1/keys")
+async def mock_list_keys() -> JSONResponse:
+    return JSONResponse(status_code=200, content={"keys": []})
+
+
+@app.post("/v1/keys", status_code=201)
+async def mock_create_key(body: MockInternalStoreRequest) -> JSONResponse:
+    return JSONResponse(
+        status_code=201,
+        content={
+            "key_id": str(uuid.uuid4()),
+            "provider_id": body.provider_id,
+            "masked_preview": "...mock",
+            "fingerprint": "0000000000000000",
+            "status": "active",
+            "key_version": 1,
+            "dek_version": 1,
+            "created_at": "2026-12-04T00:00:00Z",
+        },
+    )

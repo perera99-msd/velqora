@@ -1,0 +1,1 @@
+"""Gateway database persistence package."""
