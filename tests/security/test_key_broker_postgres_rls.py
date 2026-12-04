@@ -280,7 +280,6 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
     import httpx
     from app.main import create_app as create_broker_app
     from conftest import export_ed25519_private_b64, generate_ed25519_pair
-    from fastapi.testclient import TestClient
 
     from api.app.core.broker_client import BrokerClient
     from api.app.core.config import GatewaySettings
@@ -337,10 +336,18 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
     origin = "http://localhost:3000"
     email_a = f"pg-a-{uuid.uuid4().hex[:8]}@example.com"
 
-    # Enter broker lifespan, then mount api_app via TestClient
-    async with broker_app.router.lifespan_context(broker_app):  # type: ignore[arg-type]
-        with TestClient(api_app, base_url="https://testserver") as client:
-            client.post(
+    # Run both lifespans and httpx.AsyncClient on the SAME asyncio event loop so asyncpg
+    # and redis.asyncio pools are never touched across threads/loops.
+    try:
+        async with (
+            broker_app.router.lifespan_context(broker_app),  # type: ignore[arg-type]
+            api_app.router.lifespan_context(api_app),  # type: ignore[arg-type]
+            httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=api_app),
+                base_url="https://testserver",
+            ) as client,
+        ):
+            await client.post(
                 "/v1/auth/signup",
                 json={
                     "email": email_a,
@@ -349,7 +356,7 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
                 },
                 headers={"Origin": origin},
             )
-            login = client.post(
+            login = await client.post(
                 "/v1/auth/login",
                 json={
                     "email": email_a,
@@ -361,15 +368,16 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
             assert login.status_code == 200
             csrf = login.json()["csrf_token"]
 
-            reauth = client.post(
+            reauth = await client.post(
                 "/v1/auth/reauth",
                 json={"method": "password", "assertion": "CorrectHorseBattery99!"},
                 headers={"Origin": origin, "X-CSRF-Token": csrf},
             )
+            assert reauth.status_code == 200
             grant = reauth.json()["reauth_token"]
             csrf = reauth.json()["csrf_token"]
 
-            stored = client.post(
+            stored = await client.post(
                 "/v1/keys",
                 json={"provider_id": "groq", "api_key": "gsk_live_pg_test_8888"},
                 headers={
@@ -381,14 +389,14 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
             assert stored.status_code == 201
             kid = stored.json()["key_id"]
 
-            listed = client.get("/v1/keys")
+            listed = await client.get("/v1/keys")
             assert listed.status_code == 200
             assert any(
                 k["key_id"] == kid and k["masked_preview"] == "...8888"
                 for k in listed.json()["keys"]
             )
 
-            replaced = client.put(
+            replaced = await client.put(
                 f"/v1/keys/{kid}",
                 json={"api_key": "gsk_live_pg_rot_9999"},
                 headers={
@@ -402,7 +410,7 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
                 and replaced.json()["masked_preview"] == "...9999"
             )
 
-            deleted = client.delete(
+            deleted = await client.delete(
                 f"/v1/keys/{kid}",
                 headers={
                     "Origin": origin,
@@ -412,7 +420,7 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
             )
             assert deleted.status_code == 200
 
-            shredded = client.request(
+            shredded = await client.request(
                 "DELETE",
                 "/v1/keys",
                 json={"confirmation": "DELETE ALL MY KEYS"},
@@ -423,6 +431,6 @@ async def test_live_api_auth_rls_and_broker_client_end_to_end() -> None:
                 },
             )
             assert shredded.status_code == 200 and shredded.json()["shredded"] is True
-
-    await redis_client.aclose()
-    await auth_repo.close()
+    finally:
+        await redis_client.aclose()
+        await auth_repo.close()

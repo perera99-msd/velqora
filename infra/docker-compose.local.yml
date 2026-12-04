@@ -47,6 +47,11 @@ services:
       KMS_SEED_PATH: /init/seed.yaml
     volumes:
       - ./local-kms/seed.yaml:/init/seed.yaml:ro
+    healthcheck:
+      test: ["CMD", "nc", "-z", "127.0.0.1", "8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
     networks:
       - kms_net
 
@@ -92,7 +97,7 @@ services:
       redis:
         condition: service_healthy
       local-kms:
-        condition: service_started
+        condition: service_healthy
     networks:
       - vault_net
       - kms_net

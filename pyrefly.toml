@@ -1,0 +1,8 @@
+# Pyrefly configuration for VELQORA monorepo IDE & static type checking.
+# Mirrors pyrightconfig.json extraPaths so tests/ and service imports resolve cleanly.
+
+project-includes = ["api", "key-broker", "mock-server", "scripts", "tests"]
+project-excludes = ["**/node_modules", "**/__pycache__", "**/.venv", "web"]
+search-path = [".", "key-broker", "key-broker/scripts", "scripts", "tests"]
+python-version = "3.12"
+python-platform = "linux"
