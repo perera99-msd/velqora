@@ -8,7 +8,6 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
-from typing import Any
 
 from fastapi import FastAPI, Header, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -45,13 +44,46 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "velqora-mock-server", "version": "0.1.0-sprint0"}
 
 
-@app.get("/v1/models")
-async def list_models() -> dict[str, Any]:
-    """Expose supported mock scenario model IDs."""
-    return {
-        "object": "list",
-        "data": [{"id": model_id, "object": "model"} for model_id in SUPPORTED_SCENARIOS],
-    }
+@app.get("/v1/models", response_model=None)
+async def list_models(
+    x_mock_scenario: str | None = Header(default=None),
+    x_mock_delay_ms: int = Header(default=2500),
+) -> Response:
+    """Expose supported mock scenario model IDs (and simulate auth/rate/outage checks)."""
+    if x_mock_scenario == "mock-401":
+        return JSONResponse(
+            status_code=401,
+            content={
+                "error": {"code": "invalid_api_key", "message": "Simulated 401 unauthorized."}
+            },
+        )
+    if x_mock_scenario == "mock-403":
+        return JSONResponse(
+            status_code=403,
+            content={"error": {"code": "forbidden_api_key", "message": "Simulated 403 forbidden."}},
+        )
+    if x_mock_scenario in {"mock-429-rpm", "mock-429-rpd"}:
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "60"},
+            content={"error": {"code": "rate_limit", "message": "Simulated 429 rate limit."}},
+        )
+    if x_mock_scenario == "mock-503":
+        return JSONResponse(
+            status_code=503,
+            content={"error": {"code": "provider_unavailable", "message": "Simulated 503 outage."}},
+        )
+    if x_mock_scenario == "mock-malformed-json":
+        return Response(content='{"object": "list", "data": [', media_type="application/json")
+    if x_mock_scenario == "mock-slow-ttft" and x_mock_delay_ms > 0:
+        await asyncio.sleep(x_mock_delay_ms / 1000.0)
+    return JSONResponse(
+        status_code=200,
+        content={
+            "object": "list",
+            "data": [{"id": model_id, "object": "model"} for model_id in SUPPORTED_SCENARIOS],
+        },
+    )
 
 
 def _build_sse_chunk(completion_id: str, model: str, content: str) -> str:
@@ -235,6 +267,12 @@ class MockInternalDeleteRequest(BaseModel):
     key_id: str
 
 
+class MockInternalRecordTestRequest(BaseModel):
+    user_id: str
+    key_id: str
+    mark_invalid: bool = False
+
+
 def _require_bearer_auth(authorization: str | None) -> JSONResponse | None:
     if not authorization or not authorization.startswith("Bearer "):
         return JSONResponse(
@@ -325,6 +363,26 @@ async def mock_internal_unwrap(
     )
 
 
+@app.post("/internal/v1/keys/record-test")
+async def mock_internal_record_test(
+    body: MockInternalRecordTestRequest,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    rec = _MOCK_KEYS.get(body.key_id)
+    if rec is None or rec["user_id"] != body.user_id:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "NOT_FOUND", "message": "Key not found"}},
+        )
+    status_val = "invalid" if body.mark_invalid else "active"
+    return JSONResponse(
+        status_code=200,
+        content={"key_id": body.key_id, "status": status_val, "audited": True},
+    )
+
+
 @app.post("/internal/v1/keys/delete")
 async def mock_internal_delete(
     body: MockInternalDeleteRequest,
@@ -392,6 +450,18 @@ async def mock_auth_reauth() -> JSONResponse:
 @app.get("/v1/keys")
 async def mock_list_keys() -> JSONResponse:
     return JSONResponse(status_code=200, content={"keys": []})
+
+
+@app.post("/v1/keys/{key_id}/test")
+async def mock_test_key(key_id: str) -> JSONResponse:
+    del key_id
+    return JSONResponse(
+        status_code=200,
+        content={
+            "outcome": "ok",
+            "message": "Provider key verified successfully.",
+        },
+    )
 
 
 @app.post("/v1/keys", status_code=201)

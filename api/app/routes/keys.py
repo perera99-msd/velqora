@@ -6,19 +6,23 @@ import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..core.broker_client import BrokerClient, BrokerClientError
 from ..core.email import EmailProvider, send_security_alert
 from ..core.passwords import constant_time_equal
+from ..core.provider_tester import ProviderTester
+from ..core.rate_limit import AuthRateLimiter, RateLimitExceededError
 from ..db.auth_repository import AuthRepository, ReauthGrantRecord
 from .deps import (
     AuthenticatedSession,
     get_broker_client,
     get_email_provider,
+    get_key_test_rate_limiter,
     get_mfa_verified_session,
+    get_provider_tester,
     get_repo,
     require_recent_reauth,
 )
@@ -44,6 +48,96 @@ class ShredAllBody(BaseModel):
 
 def _req_id(x_request_id: str | None) -> str:
     return x_request_id or str(uuid.uuid4())
+
+
+def _client_ip(request: Request) -> str:
+    fwd = request.headers.get("x-forwarded-for")
+    if fwd:
+        return fwd.split(",")[0].strip()
+    return request.client.host if request.client else "127.0.0.1"
+
+
+@router.post("/{key_id}/test")
+async def test_key(
+    key_id: uuid.UUID,
+    request: Request,
+    auth: Annotated[AuthenticatedSession, Depends(get_mfa_verified_session)],
+    repo: Annotated[AuthRepository, Depends(get_repo)],
+    broker: Annotated[BrokerClient, Depends(get_broker_client)],
+    tester: Annotated[ProviderTester, Depends(get_provider_tester)],
+    limiter: Annotated[AuthRateLimiter, Depends(get_key_test_rate_limiter)],
+    x_request_id: Annotated[str | None, Header()] = None,
+) -> dict[str, str]:
+    """Rate-limited connectivity & auth check for a single user-owned key."""
+    req_id = _req_id(x_request_id)
+    ip = _client_ip(request)
+    try:
+        await limiter.check_rate_limit(
+            route_group="key_test",
+            client_ip=ip,
+            account_key=auth.user.user_id,
+        )
+    except RateLimitExceededError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Rate limit exceeded for key verification",
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+
+    # Tenant ownership check: missing or another user's key_id MUST return 404
+    owned_rows = await repo.list_key_metadata(auth.user.user_id)
+    match = next((r for r in owned_rows if r.key_id == str(key_id)), None)
+    if match is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Key not found")
+
+    try:
+        unwrapped = await broker.unwrap_for_call(
+            user_id=auth.user.user_id,
+            key_id=str(key_id),
+            provider_id=match.provider_id,
+            request_id=req_id,
+        )
+    except BrokerClientError as exc:
+        if exc.status_code == 404:
+            raise HTTPException(status_code=404, detail="Key not found") from exc
+        if exc.status_code >= 500:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Key Vault temporarily unavailable",
+            ) from exc
+        raise HTTPException(
+            status_code=exc.status_code,
+            detail="Key verification unavailable",
+        ) from exc
+
+    plaintext_val: str | None = None
+    try:
+        plaintext_val = str(unwrapped.pop("plaintext", ""))
+        result = await tester.test_key(
+            provider_id=match.provider_id,
+            api_key=plaintext_val,
+            request_id=req_id,
+        )
+    finally:
+        unwrapped.clear()
+        plaintext_val = None
+        del plaintext_val
+
+    # Write 'test' event to vault.key_audit_log (and mark status='invalid' on 401/403)
+    try:
+        await broker.record_test(
+            user_id=auth.user.user_id,
+            key_id=str(key_id),
+            mark_invalid=(result.outcome == "invalid"),
+            request_id=req_id,
+        )
+    except BrokerClientError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Key Vault audit recording unavailable",
+        ) from exc
+
+    return {"outcome": result.outcome, "message": result.message}
 
 
 @router.get("")
