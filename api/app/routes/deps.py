@@ -19,9 +19,12 @@ from ..core.turnstile import TurnstileVerifier
 from ..core.webauthn_service import WebAuthnService
 from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecord, UserRecord
 from ..db.chat_repository import ChatRepository
+from ..db.media_repository import MediaRepository
 from ..gateway.executor import ChatGatewayExecutor
 from ..gateway.registry import ProviderMetadata
 from ..gateway.router import ProviderHealthTracker
+from ..storage.r2_client import R2StorageClient
+from ..workers.clamav_scanner import ScanQueue
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,21 @@ def get_repo(request: Request) -> AuthRepository:
 def get_chat_repo(request: Request) -> ChatRepository:
     repo: ChatRepository = request.app.state.chat_repo
     return repo
+
+
+def get_media_repo(request: Request) -> MediaRepository:
+    repo: MediaRepository = request.app.state.media_repo
+    return repo
+
+
+def get_r2_storage(request: Request) -> R2StorageClient:
+    storage: R2StorageClient = request.app.state.r2_storage
+    return storage
+
+
+def get_scan_queue(request: Request) -> ScanQueue:
+    queue: ScanQueue = request.app.state.scan_queue
+    return queue
 
 
 def get_passwords(request: Request) -> PasswordService:
