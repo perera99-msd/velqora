@@ -15,6 +15,10 @@ import { SecuritySettingsPanel } from "@/features/auth/security-settings";
 import { OnboardingWizard } from "@/features/onboarding/onboarding-wizard";
 import { WorkspaceGate } from "@/features/onboarding/workspace-gate";
 import { ChatWorkspace } from "@/features/chat/chat-workspace";
+import {
+  ArtifactPreviewDrawer,
+  buildArtifactPayload,
+} from "@/components/workspace/ArtifactPreviewDrawer";
 
 const SAMPLE_KEYS: KeyMetadata[] = [
   {
@@ -53,6 +57,7 @@ async function assertNoAxeViolations(
 
   try {
     const results = await axe.run(container, {
+      iframes: false,
       rules: {
         // jsdom does not compute layout/CSS color contrast; run full structural/ARIA/label rules
         "color-contrast": { enabled: false },
@@ -252,6 +257,22 @@ describe.each<ThemeMode>(["light", "dark"])(
               },
             },
           ]}
+        />,
+        theme
+      );
+    });
+
+    it("ArtifactPreviewDrawer has zero axe violations", async () => {
+      await assertNoAxeViolations(
+        <ArtifactPreviewDrawer
+          artifact={buildArtifactPayload({
+            language: "mermaid",
+            content: "flowchart TD\n  A[Zone 1] --> B[Zone 2]",
+            title: "Trust Boundary Diagram",
+          })}
+          theme={theme}
+          artifactOrigin="http://127.0.0.1:3001"
+          onClose={() => {}}
         />,
         theme
       );

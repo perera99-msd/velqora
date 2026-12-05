@@ -93,6 +93,7 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 - All state-changing browser calls attach `X-CSRF-Token` from memory / `__Host-velqora_csrf` cookie and use `credentials: "include"`.
 - Protected key mutations (`POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, `DELETE /v1/keys`) attach `X-Reauth-Token` and automatically invoke the global Step-Up Re-Auth Modal to retry once on `403`.
 - Assistant responses surface non-sensitive `velqora.meta` routing & failover notices via display names only (zero masked previews, fingerprints, or raw keys in chat telemetry), and zero browser requests ever contact third-party AI providers directly.
+- **Trust Zone 2 Artifact `postMessage` Contract (`/artifact-viewer` on `NEXT_PUBLIC_ARTIFACT_ORIGIN`):** `ArtifactPreviewDrawer` embeds `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` (never `allow-same-origin`) and exchanges strictly origin/source-verified messages (`velqora:artifact-ready`, `velqora:render-artifact` with `{ artifactId, kind: "html"|"react"|"mermaid", code, theme }`, `velqora:artifact-resized`, `velqora:artifact-error`) with zero API keys, session cookies, or tokens ever transmitted across the frame boundary.
 
 ---
 

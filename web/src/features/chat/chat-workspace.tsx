@@ -8,7 +8,6 @@ import {
   Bot,
   ChevronLeft,
   ChevronRight,
-  Eye,
   GitBranch,
   KeyRound,
   Menu,
@@ -49,9 +48,15 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
+  ArtifactPreviewDrawer,
+  buildArtifactPayload,
+  type ActiveArtifactPayload,
+} from "@/components/workspace/ArtifactPreviewDrawer";
+import {
   ThreadSidebar,
   type FolderFilter,
 } from "@/components/workspace/ThreadSidebar";
+import { useTheme } from "@/components/theme-provider";
 import { HubPowerMeter } from "@/features/onboarding/hub-power-meter";
 import {
   AGENT_MODES,
@@ -285,8 +290,9 @@ export function ChatWorkspace({
   const [modelSheetOpen, setModelSheetOpen] = React.useState(false);
   const [showPowerMeter, setShowPowerMeter] = React.useState(false);
   const [showJumpToLatest, setShowJumpToLatest] = React.useState(false);
+  const { theme } = useTheme();
   const [stagedArtifact, setStagedArtifact] =
-    React.useState<ArtifactPreviewRequest | null>(null);
+    React.useState<ActiveArtifactPayload | null>(null);
 
   const abortControllerRef = React.useRef<AbortController | null>(null);
   const lastPromptRef = React.useRef<string>("");
@@ -1114,9 +1120,9 @@ export function ChatWorkspace({
   };
 
   const handlePreviewArtifact = (artifact: ArtifactPreviewRequest) => {
-    setStagedArtifact(artifact);
+    setStagedArtifact(buildArtifactPayload(artifact));
     onPreviewArtifact?.(artifact);
-    setLiveStatus(`Prepared ${artifact.language} artifact preview.`);
+    setLiveStatus(`Opened isolated ${artifact.language} artifact preview.`);
   };
 
   return (
@@ -1203,9 +1209,13 @@ export function ChatWorkspace({
 
       <div
         className={
-          desktopSidebarOpen
-            ? "grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]"
-            : "grid gap-4"
+          desktopSidebarOpen && stagedArtifact
+            ? "grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)_420px]"
+            : desktopSidebarOpen
+              ? "grid gap-4 lg:grid-cols-[300px_minmax(0,1fr)]"
+              : stagedArtifact
+                ? "grid gap-4 lg:grid-cols-[minmax(0,1fr)_460px]"
+                : "grid gap-4"
         }
       >
         {/* Mobile drawer / Collapsible desktop sidebar: Persistent History + 8 Agents */}
@@ -1453,35 +1463,6 @@ export function ChatWorkspace({
                 <KeyRound className="h-3 w-3" aria-hidden="true" />
                 <span>Add more keys</span>
               </Link>
-            </div>
-          )}
-
-          {/* Artifact Preview Staging Hook (ready for Part C separate-origin iframe) */}
-          {stagedArtifact && (
-            <div
-              role="region"
-              aria-label="Artifact preview staging panel"
-              data-testid="artifact-preview-hook"
-              className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200 bg-emerald-50/70 px-4 py-2 text-xs text-emerald-950 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-100"
-            >
-              <div className="flex items-center gap-2">
-                <Eye className="h-4 w-4 text-emerald-700 dark:text-emerald-400" aria-hidden="true" />
-                <span>
-                  Artifact staged (<strong>{stagedArtifact.language}</strong>,{" "}
-                  {stagedArtifact.content.length} chars) — isolated{" "}
-                  <code>usercontent</code> sandbox hook ready.
-                </span>
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={() => setStagedArtifact(null)}
-                aria-label="Close artifact preview panel"
-              >
-                <X className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Close</span>
-              </Button>
             </div>
           )}
 
@@ -1988,6 +1969,15 @@ export function ChatWorkspace({
             </div>
           </form>
         </section>
+
+        {/* Trust Zone 2 Separate-Origin Artifact Preview Drawer */}
+        {stagedArtifact && (
+          <ArtifactPreviewDrawer
+            artifact={stagedArtifact}
+            theme={theme}
+            onClose={() => setStagedArtifact(null)}
+          />
+        )}
       </div>
     </div>
   );

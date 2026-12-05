@@ -135,6 +135,37 @@ services:
       - edge_net
       - vault_net
 
+  web:
+    build:
+      context: ../web
+    container_name: velqora-web
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_BASE_URL: http://localhost:8000
+      NEXT_PUBLIC_APP_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_ARTIFACT_ORIGIN: http://127.0.0.1:3001
+      NEXT_PUBLIC_TURNSTILE_SITE_KEY: mock-turnstile-site-key
+    depends_on:
+      api:
+        condition: service_started
+    networks:
+      - edge_net
+
+  artifact-viewer:
+    build:
+      context: ../web
+    container_name: velqora-artifact-viewer
+    # Trust Zone 2: dedicated separate origin serving strictly /artifact-viewer
+    ports:
+      - "127.0.0.1:3001:3001"
+    environment:
+      PORT: "3001"
+      NEXT_PUBLIC_APP_ORIGIN: http://localhost:3000
+      NEXT_PUBLIC_ARTIFACT_ORIGIN: http://127.0.0.1:3001
+    networks:
+      - edge_net
+
 networks:
   edge_net:
     driver: bridge
