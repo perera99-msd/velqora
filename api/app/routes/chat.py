@@ -15,15 +15,28 @@ from ..core.config import GatewaySettings
 from ..core.rate_limit import AuthRateLimiter, RateLimitExceededError
 from ..core.redaction import redact_string
 from ..db.auth_repository import AuthRepository
+from ..db.chat_repository import ChatMessageRecord, ChatRepository
 from ..gateway.adapters import ChatMessage
-from ..gateway.executor import ChatExecutionExhaustedError, ChatGatewayExecutor
+from ..gateway.executor import (
+    CONTINUATION_SYSTEM_INSTRUCTION,
+    ChatExecutionExhaustedError,
+    ChatGatewayExecutor,
+    RouteExecutionMeta,
+    deduplicate_continuation_text,
+)
+from ..gateway.intent import AttachmentHint, IntentClassifier
 from ..gateway.registry import ProviderMetadata
-from ..gateway.router import UserActiveKey, evaluate_tier1_workspace_gate
+from ..gateway.router import (
+    ModelCompatibilityError,
+    UserActiveKey,
+    evaluate_tier1_workspace_gate,
+)
 from .deps import (
     AuthenticatedSession,
     get_cfg,
     get_chat_executor,
     get_chat_rate_limiter,
+    get_chat_repo,
     get_mfa_verified_session,
     get_provider_catalog,
     get_repo,
@@ -31,12 +44,21 @@ from .deps import (
 
 router = APIRouter(tags=["Chat & Routing Gateway (Zone 3)"])
 
+_IMAGE_EXTENSIONS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
+
 
 class ChatCompletionMessageIn(BaseModel):
     """Single OpenAI-compatible input message."""
 
     role: Literal["system", "user", "assistant", "tool"]
     content: str = Field(min_length=1)
+
+
+class ChatAttachmentIn(BaseModel):
+    """Optional attachment metadata for intent classification and compatibility guards."""
+
+    filename: str = Field(min_length=1, max_length=255)
+    content_type: str | None = Field(default=None, max_length=128)
 
 
 class ChatCompletionRequestBody(BaseModel):
@@ -50,6 +72,10 @@ class ChatCompletionRequestBody(BaseModel):
     agent_mode: str = Field(default="general", min_length=1, max_length=64)
     privacy_shield: bool = False
     allow_paid_escalation: bool = False
+    thread_id: str | None = None
+    parent_message_id: str | None = None
+    continue_message_id: str | None = None
+    attachments: list[ChatAttachmentIn] = Field(default_factory=list, max_length=20)
 
 
 def _req_id(x_request_id: str | None) -> str:
@@ -79,6 +105,54 @@ def _parse_mock_scenarios(
     return {str(k): str(v) for k, v in parsed.items()}
 
 
+def _extra_required_capabilities(
+    *,
+    agent_mode: str,
+    model: str,
+    attachments: list[ChatAttachmentIn],
+) -> tuple[str, ...]:
+    extra: list[str] = []
+    for att in attachments:
+        fname = att.filename.strip().lower()
+        ctype = (att.content_type or "").strip().lower()
+        if fname.endswith(_IMAGE_EXTENSIONS) or ctype.startswith("image/"):
+            if "vision_in" not in extra:
+                extra.append("vision_in")
+    norm_mode = agent_mode.strip().lower()
+    if model.strip().lower() != "auto" and norm_mode in {
+        "image_studio",
+        "image-studio",
+        "image",
+        "image_gen",
+    }:
+        if "image_gen" not in extra:
+            extra.append("image_gen")
+    return tuple(extra)
+
+
+def _last_user_prompt(messages: list[ChatCompletionMessageIn]) -> str:
+    for msg in reversed(messages):
+        if msg.role == "user":
+            return msg.content
+    return messages[-1].content if messages else ""
+
+
+def _compat_error_response(exc: ModelCompatibilityError, req_id: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=422,
+        content={
+            "error": {
+                "code": exc.code,
+                "message": exc.message,
+                "missing_capabilities": exc.missing_capabilities,
+                "compatible_models": exc.compatible_models,
+                "auto_mode_available": exc.auto_mode_available,
+                "request_id": req_id,
+            }
+        },
+    )
+
+
 @router.post("/v1/chat/completions", response_model=None)
 async def create_chat_completion(
     body: ChatCompletionRequestBody,
@@ -86,13 +160,14 @@ async def create_chat_completion(
     auth: Annotated[AuthenticatedSession, Depends(get_mfa_verified_session)],
     cfg: Annotated[GatewaySettings, Depends(get_cfg)],
     repo: Annotated[AuthRepository, Depends(get_repo)],
+    chat_repo: Annotated[ChatRepository, Depends(get_chat_repo)],
     catalog: Annotated[dict[str, ProviderMetadata], Depends(get_provider_catalog)],
     limiter: Annotated[AuthRateLimiter, Depends(get_chat_rate_limiter)],
     executor: Annotated[ChatGatewayExecutor, Depends(get_chat_executor)],
     x_request_id: Annotated[str | None, Header()] = None,
     x_mock_provider_scenarios: Annotated[str | None, Header()] = None,
 ) -> Response:
-    """Execute Auto-routed chat completion or SSE stream with real-time failover."""
+    """Execute Auto-routed chat completion or SSE stream with real-time failover & persistence."""
     req_id = _req_id(x_request_id)
     ip = _client_ip(request)
 
@@ -143,11 +218,177 @@ async def create_chat_completion(
             },
         )
 
+    # Hard Execution Guard pre-check before any persistence mutation or outbound socket call
+    extra_caps = _extra_required_capabilities(
+        agent_mode=body.agent_mode,
+        model=body.model,
+        attachments=body.attachments,
+    )
+    try:
+        executor._router.check_manual_model_compatibility(
+            user_keys=user_keys,
+            model=body.model,
+            agent_mode=body.agent_mode,
+            extra_required_capabilities=extra_caps,
+            allow_paid_escalation=body.allow_paid_escalation,
+            privacy_shield=body.privacy_shield,
+        )
+    except ModelCompatibilityError as exc:
+        return _compat_error_response(exc, req_id)
+
+    # Sub-150ms General Chat Intent Redirection Classifier (zero external network calls)
+    attachment_hints = tuple(
+        AttachmentHint(filename=a.filename, content_type=a.content_type) for a in body.attachments
+    )
+    intent_result = IntentClassifier(catalog).classify(
+        agent_mode=body.agent_mode,
+        prompt=_last_user_prompt(body.messages),
+        user_keys=user_keys,
+        attachments=attachment_hints,
+    )
+    delegation_dict = intent_result.to_dict() if intent_result is not None else None
+
+    # Validate optional thread_id / parent_message_id / continue_message_id with strict tenant check
+    persisted_user_msg: ChatMessageRecord | None = None
+    persisted_assistant_msg: ChatMessageRecord | None = None
+    continuation_prefix = ""
     normalized_messages = [ChatMessage(role=m.role, content=m.content) for m in body.messages]
+
+    if body.thread_id is not None:
+        thread = await chat_repo.get_thread(user_id=auth.user.user_id, thread_id=body.thread_id)
+        if thread is None:
+            return JSONResponse(
+                status_code=404,
+                content={
+                    "error": {
+                        "code": "HTTP_404",
+                        "message": "Thread not found",
+                        "request_id": req_id,
+                    }
+                },
+            )
+        if body.continue_message_id is not None:
+            existing_assistant = await chat_repo.get_message(
+                user_id=auth.user.user_id,
+                thread_id=body.thread_id,
+                message_id=body.continue_message_id,
+            )
+            if existing_assistant is None:
+                return JSONResponse(
+                    status_code=404,
+                    content={
+                        "error": {
+                            "code": "HTTP_404",
+                            "message": "Message to continue not found",
+                            "request_id": req_id,
+                        }
+                    },
+                )
+            persisted_assistant_msg = existing_assistant
+            continuation_prefix = existing_assistant.content
+            if continuation_prefix:
+                normalized_messages = [
+                    *normalized_messages,
+                    ChatMessage(role="assistant", content=continuation_prefix),
+                    ChatMessage(role="user", content=CONTINUATION_SYSTEM_INSTRUCTION),
+                ]
+        else:
+            if body.parent_message_id is not None:
+                parent_msg = await chat_repo.get_message(
+                    user_id=auth.user.user_id,
+                    thread_id=body.thread_id,
+                    message_id=body.parent_message_id,
+                )
+                if parent_msg is None:
+                    return JSONResponse(
+                        status_code=404,
+                        content={
+                            "error": {
+                                "code": "HTTP_404",
+                                "message": "Parent message not found",
+                                "request_id": req_id,
+                            }
+                        },
+                    )
+            last_msg = body.messages[-1]
+            persisted_user_msg = await chat_repo.create_message(
+                user_id=auth.user.user_id,
+                thread_id=body.thread_id,
+                role=last_msg.role,
+                content=last_msg.content,
+                parent_message_id=body.parent_message_id,
+                status="completed",
+            )
+
     mock_scenarios = _parse_mock_scenarios(cfg=cfg, header_value=x_mock_provider_scenarios)
 
     try:
         if body.stream:
+            if body.thread_id is not None and persisted_assistant_msg is None:
+                persisted_assistant_msg = await chat_repo.create_message(
+                    user_id=auth.user.user_id,
+                    thread_id=body.thread_id,
+                    role="assistant",
+                    content="",
+                    parent_message_id=(
+                        persisted_user_msg.message_id
+                        if persisted_user_msg is not None
+                        else body.parent_message_id
+                    ),
+                    status="streaming",
+                )
+
+            asst_id = (
+                persisted_assistant_msg.message_id if persisted_assistant_msg is not None else None
+            )
+            usr_id = persisted_user_msg.message_id if persisted_user_msg is not None else None
+
+            async def _on_complete(full_text: str, final_meta: RouteExecutionMeta) -> None:
+                if body.thread_id is None or asst_id is None:
+                    return
+                merged = (
+                    continuation_prefix
+                    + deduplicate_continuation_text(continuation_prefix, full_text)
+                    if continuation_prefix
+                    else full_text
+                )
+                await chat_repo.update_message(
+                    user_id=auth.user.user_id,
+                    thread_id=body.thread_id,
+                    message_id=asst_id,
+                    content=merged,
+                    status="completed",
+                    provider_id=final_meta.provider_id,
+                    model_id=final_meta.model_id,
+                    clear_provider_error_code=True,
+                    metadata_json=final_meta.to_dict(),
+                )
+
+            async def _on_interrupted(
+                partial_text: str,
+                error_code: str,
+                interrupted_meta: RouteExecutionMeta,
+            ) -> None:
+                if body.thread_id is None or asst_id is None:
+                    return
+                merged = (
+                    continuation_prefix
+                    + deduplicate_continuation_text(continuation_prefix, partial_text)
+                    if continuation_prefix
+                    else partial_text
+                )
+                await chat_repo.update_message(
+                    user_id=auth.user.user_id,
+                    thread_id=body.thread_id,
+                    message_id=asst_id,
+                    content=merged,
+                    status="interrupted",
+                    provider_id=interrupted_meta.provider_id,
+                    model_id=interrupted_meta.model_id,
+                    provider_error_code=error_code,
+                    metadata_json=interrupted_meta.to_dict(),
+                )
+
             meta, sse_iter = await executor.start_stream(
                 user_id=auth.user.user_id,
                 user_keys=user_keys,
@@ -160,6 +401,13 @@ async def create_chat_completion(
                 max_tokens=body.max_tokens,
                 request_id=req_id,
                 mock_scenarios=mock_scenarios,
+                extra_required_capabilities=extra_caps,
+                delegation=delegation_dict,
+                thread_id=body.thread_id,
+                user_message_id=usr_id,
+                assistant_message_id=asst_id,
+                on_stream_complete=_on_complete if body.thread_id is not None else None,
+                on_stream_interrupted=_on_interrupted if body.thread_id is not None else None,
             )
             return StreamingResponse(
                 sse_iter,
@@ -173,6 +421,7 @@ async def create_chat_completion(
                 },
             )
 
+        usr_id = persisted_user_msg.message_id if persisted_user_msg is not None else None
         result = await executor.execute_completion(
             user_id=auth.user.user_id,
             user_keys=user_keys,
@@ -185,8 +434,25 @@ async def create_chat_completion(
             max_tokens=body.max_tokens,
             request_id=req_id,
             mock_scenarios=mock_scenarios,
+            extra_required_capabilities=extra_caps,
+            delegation=delegation_dict,
+            thread_id=body.thread_id,
+            user_message_id=usr_id,
+            assistant_message_id=(
+                persisted_assistant_msg.message_id if persisted_assistant_msg is not None else None
+            ),
         )
+    except ModelCompatibilityError as exc:
+        return _compat_error_response(exc, req_id)
     except ChatExecutionExhaustedError as exc:
+        if body.thread_id is not None and persisted_assistant_msg is not None:
+            await chat_repo.update_message(
+                user_id=auth.user.user_id,
+                thread_id=body.thread_id,
+                message_id=persisted_assistant_msg.message_id,
+                status="error",
+                provider_error_code=exc.code,
+            )
         err_headers: dict[str, str] = {}
         if exc.status_code == 429 and exc.retry_after_seconds is not None:
             err_headers["Retry-After"] = str(exc.retry_after_seconds)
@@ -202,6 +468,49 @@ async def create_chat_completion(
             },
         )
 
+    final_content = result.completion.content
+    meta_dict = result.meta.to_dict()
+    if body.thread_id is not None:
+        if persisted_assistant_msg is not None:
+            merged_content = (
+                continuation_prefix
+                + deduplicate_continuation_text(continuation_prefix, final_content)
+                if continuation_prefix
+                else final_content
+            )
+            updated_asst = await chat_repo.update_message(
+                user_id=auth.user.user_id,
+                thread_id=body.thread_id,
+                message_id=persisted_assistant_msg.message_id,
+                content=merged_content,
+                status="completed",
+                provider_id=result.meta.provider_id,
+                model_id=result.meta.model_id,
+                clear_provider_error_code=True,
+                metadata_json=meta_dict,
+            )
+            final_content = merged_content
+            if updated_asst is not None:
+                meta_dict["assistant_message_id"] = updated_asst.message_id
+        else:
+            created_asst = await chat_repo.create_message(
+                user_id=auth.user.user_id,
+                thread_id=body.thread_id,
+                role="assistant",
+                content=final_content,
+                parent_message_id=(
+                    persisted_user_msg.message_id
+                    if persisted_user_msg is not None
+                    else body.parent_message_id
+                ),
+                status="completed",
+                provider_id=result.meta.provider_id,
+                model_id=result.meta.model_id,
+                metadata_json=meta_dict,
+            )
+            if created_asst is not None:
+                meta_dict["assistant_message_id"] = created_asst.message_id
+
     payload: dict[str, Any] = {
         "id": result.completion.id,
         "object": "chat.completion",
@@ -212,7 +521,7 @@ async def create_chat_completion(
                 "index": 0,
                 "message": {
                     "role": "assistant",
-                    "content": result.completion.content,
+                    "content": final_content,
                 },
                 "finish_reason": result.completion.finish_reason or "stop",
             }
@@ -222,7 +531,7 @@ async def create_chat_completion(
             "completion_tokens": result.completion.usage.completion_tokens,
             "total_tokens": result.completion.usage.total_tokens,
         },
-        "velqora_meta": result.meta.to_dict(),
+        "velqora_meta": meta_dict,
     }
     return JSONResponse(
         status_code=200,

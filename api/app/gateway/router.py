@@ -486,6 +486,39 @@ def evaluate_tier1_workspace_gate(
     )
 
 
+class ModelCompatibilityError(RuntimeError):
+    """Hard Execution Guard error raised before any outbound call on incompatible manual model."""
+
+    def __init__(
+        self,
+        *,
+        requested_model: str,
+        missing_capabilities: list[str],
+        compatible_models: list[str],
+        auto_mode_available: bool,
+    ) -> None:
+        self.status_code = 422
+        self.code = "INCOMPATIBLE_MODEL"
+        self.requested_model = requested_model
+        self.missing_capabilities = missing_capabilities
+        self.compatible_models = compatible_models
+        self.auto_mode_available = auto_mode_available
+        missing_str = ", ".join(missing_capabilities)
+        if compatible_models:
+            sample = ", ".join(compatible_models[:4])
+            msg = (
+                f"Selected model '{requested_model}' lacks required capability: {missing_str}. "
+                f"Choose a compatible configured model ({sample}) or switch to Auto Mode."
+            )
+        else:
+            msg = (
+                f"Selected model '{requested_model}' lacks required capability: {missing_str}. "
+                "Connect a compatible provider key or switch to Auto Mode."
+            )
+        super().__init__(msg)
+        self.message = msg
+
+
 class AutoRouter:
     """4-stage BYOK Auto-Router across Tiers 1-4 and 8 specialized agent modes."""
 
@@ -566,6 +599,79 @@ class AutoRouter:
             f"{provider_id}:{model_id}",
             f"{provider_id}/{model_id}",
         }
+
+    def check_manual_model_compatibility(
+        self,
+        *,
+        user_keys: Sequence[UserActiveKey],
+        model: str,
+        agent_mode: str = "general",
+        extra_required_capabilities: Sequence[str] = (),
+        allow_paid_escalation: bool = False,
+        privacy_shield: bool = False,
+    ) -> None:
+        """Hard Execution Guard: block incompatible manual model before outbound calls."""
+        requested = (model or "auto").strip()
+        if not requested or requested.lower() == "auto":
+            return
+
+        profile = resolve_agent_mode(agent_mode)
+        required_caps = set(profile.required_capabilities) | set(extra_required_capabilities)
+
+        matched_caps: set[str] | None = None
+        compatible_models: list[str] = []
+
+        for key in user_keys:
+            if key.status != "active":
+                continue
+            meta = self._catalog.get(key.provider_id)
+            if meta is None:
+                continue
+            if meta.paid_only and not allow_paid_escalation:
+                continue
+            if privacy_shield and not self._is_zero_training(meta):
+                continue
+
+            for mod in meta.models:
+                if not bool(mod.get("default_enabled", True)):
+                    continue
+                mid = str(mod.get("model_id", "")).strip()
+                caps = set(mod.get("capabilities", []))
+                if required_caps.issubset(caps):
+                    label = f"{meta.provider_id}/{mid}"
+                    if label not in compatible_models:
+                        compatible_models.append(label)
+                if self._matches_explicit_model(
+                    requested_model=requested,
+                    provider_id=meta.provider_id,
+                    model_id=mid,
+                ):
+                    matched_caps = caps
+
+        if matched_caps is None:
+            # Also check catalog broadly in case user explicitly named a known text-only model
+            for meta in self._catalog.values():
+                for mod in meta.models:
+                    mid = str(mod.get("model_id", "")).strip()
+                    if self._matches_explicit_model(
+                        requested_model=requested,
+                        provider_id=meta.provider_id,
+                        model_id=mid,
+                    ):
+                        matched_caps = set(mod.get("capabilities", []))
+                        break
+                if matched_caps is not None:
+                    break
+
+        if matched_caps is not None:
+            missing = sorted(required_caps - matched_caps)
+            if missing:
+                raise ModelCompatibilityError(
+                    requested_model=requested,
+                    missing_capabilities=missing,
+                    compatible_models=compatible_models,
+                    auto_mode_available=len(compatible_models) > 0,
+                )
 
     async def select_candidates(
         self,
