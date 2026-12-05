@@ -5,6 +5,14 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 3 (Part B)
+
+### Added
+- **Persistent Chat History Sidebar (`web/src/components/workspace/ThreadSidebar.tsx`):** Wired `/workspace` to `GET/POST/PATCH/DELETE /v1/folders` and `GET/POST/PATCH/DELETE /v1/threads` with inline folder creation/renaming/deletion, debounced `?q=` search across titles and message bodies, thread pin/unpin, folder move, inline rename, accessible confirmation deletes, and collapsible desktop + mobile drawer layouts.
+- **Conversation Branching (`< 1 / N >`) & Mid-Stream Recovery UX (`web/src/features/chat/chat-workspace.tsx`):** Added branched message tree projection with sibling navigation controls, user message edit-and-branch (`POST /v1/threads/{thread_id}/messages/{message_id}/branch`), assistant branch regeneration, and an inline mid-stream interruption recovery banner preserving partial tokens with one-click **"Continue with Another Model"** and **"Retry from Scratch"** actions.
+- **Manual Model Picker, Provider-Term Badges & Compatibility Guard UX (`web/src/features/chat/model-badges.tsx`):** Grouped models by provider with live key health indicators, persistent provider-term badges (`Zero-Training` vs. `Training Outside EEA/UK/CH`, `Commercial OK` vs. `Non-Commercial`, `Prototyping Only`, `Quota Cutoff Warning`), disabled incompatible models with capability tooltips, and one-click `Switch to Auto Mode` recovery on `422 INCOMPATIBLE_MODEL`.
+- **Intent Redirection Cards & Coding Agent Diff Viewer (`intent-delegation-card.tsx`, `markdown-renderer.tsx`):** Added inline General Chat studio delegation cards (`Open in [Studio] →` vs. missing-key `/onboarding` upsell), unified + side-by-side Coding Agent diff viewer (` ```diff `), `"Preview Artifact"` staging hook for Zone 2 sandboxing, and Vitest + light/dark `axe-core` + Playwright E2E coverage (`history-branching-and-coding.test.tsx`, `history-and-coding-agent.spec.ts`).
+
 ## [Unreleased] - Sprint 3 (Part A)
 
 ### Added
