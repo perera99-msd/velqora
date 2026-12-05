@@ -1152,6 +1152,185 @@ paths:
               schema:
                 $ref: "#/components/schemas/AsyncJobStatus"
 
+  /v1/media/upload:
+    post:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Validate upload magic bytes & size, store in private R2 quarantine, and enqueue ClamAV scan
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                thread_id:
+                  type: string
+                  format: uuid
+                studio_type:
+                  type: string
+                  enum: [upload, image, audio_stt, audio_tts, video, storyboard]
+                  default: upload
+      responses:
+        "202":
+          description: File accepted into private R2 quarantine; asynchronous ClamAV scan queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaAssetSummary"
+        "413":
+          description: File exceeds category byte size limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Magic-byte validation failed, MIME mismatch, or disallowed executable/script
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/{asset_id}:
+    get:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Retrieve tenant-scoped media asset metadata and ClamAV scan status
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Media asset metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaAssetSummary"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Delete media object from private R2 storage and mark asset deleted
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Media asset deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset_id, deleted]
+                properties:
+                  asset_id:
+                    type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/{asset_id}/download-url:
+    get:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Issue a short-lived (<= 900s) signed R2 download URL strictly for clean tenant-owned assets
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expires_in
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 30
+            maximum: 900
+            default: 300
+      responses:
+        "200":
+          description: Short-lived signed R2 download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaSignedUrlResponse"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Asset is still in quarantine awaiting ClamAV scan completion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: Asset has been deleted or taken down
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Asset was flagged infected or failed malware scanning
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/{asset_id}/report:
+    post:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Submit a content moderation report and optionally trigger immediate R2 takedown
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContentReportCreateRequest"
+      responses:
+        "201":
+          description: Content report recorded (and object taken down when requested)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContentReportResponse"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/files/upload:
     post:
       summary: Validate file metadata & issue private R2 quarantine upload slot for ClamAV scan
@@ -2738,6 +2917,134 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CatalogModelItem"
+
+    MediaAssetSummary:
+      type: object
+      required:
+        - asset_id
+        - studio_type
+        - direction
+        - original_filename
+        - mime_type
+        - byte_size
+        - sha256_hex
+        - scan_status
+        - created_at
+        - updated_at
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        studio_type:
+          type: string
+          enum: [upload, image, audio_stt, audio_tts, video, storyboard]
+        direction:
+          type: string
+          enum: [uploaded, generated]
+        original_filename:
+          type: string
+        mime_type:
+          type: string
+        byte_size:
+          type: integer
+        sha256_hex:
+          type: string
+        scan_status:
+          type: string
+          enum: [pending_scan, clean, infected, scan_failed, deleted]
+        provider_id:
+          type: ["string", "null"]
+        model_id:
+          type: ["string", "null"]
+        prompt_summary:
+          type: ["string", "null"]
+        expires_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MediaSignedUrlResponse:
+      type: object
+      required:
+        - asset_id
+        - download_url
+        - expires_in_seconds
+        - expires_at
+        - mime_type
+        - original_filename
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        download_url:
+          type: string
+          format: uri
+        expires_in_seconds:
+          type: integer
+          minimum: 30
+          maximum: 900
+        expires_at:
+          type: string
+          format: date-time
+        mime_type:
+          type: string
+        original_filename:
+          type: string
+
+    ContentReportCreateRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [unsafe_content, copyright, harmful, other]
+        notes:
+          type: ["string", "null"]
+          maxLength: 1000
+        takedown_immediately:
+          type: boolean
+          default: true
+
+    ContentReportResponse:
+      type: object
+      required:
+        - report_id
+        - asset_id
+        - reason
+        - status
+        - taken_down
+        - created_at
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        asset_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          enum: [unsafe_content, copyright, harmful, other]
+        notes:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [open, taken_down, dismissed]
+        taken_down:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: ["string", "null"]
+          format: date-time
 
     ModelCatalogResponse:
       type: object
