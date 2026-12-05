@@ -1034,9 +1034,10 @@ class BrokerVaultService:
             request_id=request_id,
         )
 
-    async def record_test_outcome(
+    async def _record_key_event_outcome(
         self,
         *,
+        event: str,
         user_id: str,
         key_id: str,
         mark_invalid: bool,
@@ -1057,10 +1058,47 @@ class BrokerVaultService:
             if not updated:
                 raise KeyNotFoundError("Key not found")
         await self._repo.append_audit(
-            event="test",
+            event=event,
             user_id=user_id,
             key_id=key_id,
             actor=actor,
             request_id=request_id,
         )
         return new_status
+
+    async def record_test_outcome(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        mark_invalid: bool,
+        actor: str,
+        request_id: str,
+    ) -> str:
+        return await self._record_key_event_outcome(
+            event="test",
+            user_id=user_id,
+            key_id=key_id,
+            mark_invalid=mark_invalid,
+            actor=actor,
+            request_id=request_id,
+        )
+
+    async def record_use_outcome(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        mark_invalid: bool,
+        actor: str,
+        request_id: str,
+    ) -> str:
+        """Record an immutable 'use' audit event and optionally mark metadata status invalid."""
+        return await self._record_key_event_outcome(
+            event="use",
+            user_id=user_id,
+            key_id=key_id,
+            mark_invalid=mark_invalid,
+            actor=actor,
+            request_id=request_id,
+        )

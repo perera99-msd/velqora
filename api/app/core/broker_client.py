@@ -13,7 +13,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..gateway.secrets import SecretStr
 
-ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test"]
+ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test", "use"]
 
 
 class BrokerClientError(RuntimeError):
@@ -199,6 +199,25 @@ class BrokerClient:
         return await self._post(
             "/internal/v1/keys/record-test",
             scope="test",
+            request_id=request_id,
+            json_body={
+                "user_id": user_id,
+                "key_id": key_id,
+                "mark_invalid": mark_invalid,
+            },
+        )
+
+    async def record_use(
+        self,
+        *,
+        user_id: str,
+        key_id: str,
+        mark_invalid: bool,
+        request_id: str,
+    ) -> dict[str, Any]:
+        return await self._post(
+            "/internal/v1/keys/record-use",
+            scope="use",
             request_id=request_id,
             json_body={
                 "user_id": user_id,
