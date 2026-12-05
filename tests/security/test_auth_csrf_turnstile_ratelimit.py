@@ -92,11 +92,25 @@ def test_security_headers_csrf_and_origin_enforcement() -> None:
         assert bad_csrf.status_code == 403
         assert bad_csrf.json()["error"]["code"] == "CSRF_TOKEN_INVALID"
 
-        # 4. Future /v1/chat/completions virtual gateway route is exempt from browser CSRF
-        exempt = client.post("/v1/chat/completions", json={})
+        # 4. Browser session POST /v1/chat/completions enforces Origin + CSRF;
+        # Bearer vq_ Virtual Gateway calls (without cookies) and /v1/virtual/ bypass CSRF
+        browser_chat_no_csrf = client.post("/v1/chat/completions", json={})
+        assert browser_chat_no_csrf.status_code == 403
+
+        exempt_virtual = client.post("/v1/virtual/chat/completions", json={})
         assert (
-            exempt.status_code == 404
-        )  # Passed CSRF middleware cleanly (route is Sprint 6)
+            exempt_virtual.status_code == 404
+        )  # Passed CSRF middleware cleanly (Sprint 6)
+
+        client.cookies.clear()
+        vq_header_no_cookie = client.post(
+            "/v1/chat/completions",
+            json={},
+            headers={"Authorization": "Bearer vq_virtual_test_token"},
+        )
+        assert (
+            vq_header_no_cookie.status_code == 401
+        )  # Passed CSRF middleware -> auth required
 
 
 @pytest.mark.asyncio
