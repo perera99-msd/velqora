@@ -11,6 +11,8 @@ from typing import Any, Literal
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from ..gateway.secrets import SecretStr
+
 ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test"]
 
 
@@ -170,7 +172,7 @@ class BrokerClient:
         provider_id: str,
         request_id: str,
     ) -> dict[str, Any]:
-        return await self._post(
+        payload = await self._post(
             "/internal/v1/keys/unwrap-for-call",
             scope="unwrap",
             request_id=request_id,
@@ -180,6 +182,11 @@ class BrokerClient:
                 "provider_id": provider_id,
             },
         )
+        raw_plaintext = payload.pop("plaintext", None)
+        if isinstance(raw_plaintext, str):
+            payload["plaintext"] = SecretStr(raw_plaintext)
+        del raw_plaintext
+        return payload
 
     async def record_test(
         self,

@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 2 (Part A)
+
+### Added
+- **Outbound Egress Guard & Key-to-Host Binding (`api/app/gateway/`):** Implemented `EgressGuard` enforcing HTTPS-only outbound calls, strict `provider_id -> hostname` allowlist binding from `registry/models.json` & `registry/egress-allowlist.json` (plus retired host blocking), DNS resolution checks blocking loopback/private/link-local (`169.254.169.254`)/CGNAT/IPv4-mapped non-public IPs before socket connect, `follow_redirects=False` (`3xx` rejection), strict timeouts, and Zone 3 `SecretStr` ephemeral plaintext wrappers.
+- **Unified Provider Adapters & Mock Simulator (`api/app/gateway/adapters/`):** Implemented OpenAI-compatible (with SSE error-frame detection), Google Gemini (`generateContent`/`streamGenerateContent`), and Anthropic (`/v1/messages`) non-streaming and SSE streaming adapters with normalized exception taxonomy (`ProviderRateLimitError` with `retry_after`, `ProviderAuthError`, `ProviderTimeoutError`, `ProviderUpstreamError`); expanded `mock-server/` with simulated Gemini/Anthropic completions, SSE streams, `403`/`302`/`429`/`503`, and mid-stream drops.
+- **Model & Provider Catalog Endpoint (`GET /v1/models`):** Defined OpenAPI 3.1 `ModelCatalogResponse` schema and implemented `GET /v1/models` returning validated registry models/providers enriched with optional non-secret `user_has_key` / `user_key_status` flags.
+
 ## [Unreleased] - Sprint 1 (Parts A, B, C & D)
 
 ### Added

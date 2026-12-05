@@ -27,6 +27,9 @@ class GatewaySettings(BaseSettings):
     key_broker_url: str = "http://localhost:8010"
     service_auth_private_key: str = ""
     mock_provider_url: str = "http://localhost:8090"
+    egress_connect_timeout_seconds: float = 5.0
+    egress_read_timeout_seconds: float = 30.0
+    egress_total_timeout_seconds: float = 45.0
     key_test_timeout_seconds: float = 5.0
     key_test_rate_limit_window_seconds: int = 60
     key_test_rate_limit_user_max: int = 5
