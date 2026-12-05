@@ -89,10 +89,10 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 
 ## 8. Web OpenAPI Client Alignment (`web/src/lib/api/`)
 
-- `web/src/lib/api/types.ts` and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml`.
+- `web/src/lib/api/types.ts`, `web/src/lib/api/sse-stream.ts`, and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml` (`GET /v1/keys*`, `GET /v1/models`, and streaming `POST /v1/chat/completions` via `fetch` + `ReadableStream` + `AbortController`).
 - All state-changing browser calls attach `X-CSRF-Token` from memory / `__Host-velqora_csrf` cookie and use `credentials: "include"`.
 - Protected key mutations (`POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, `DELETE /v1/keys`) attach `X-Reauth-Token` and automatically invoke the global Step-Up Re-Auth Modal to retry once on `403`.
-- No browser request ever contacts third-party AI providers directly.
+- Assistant responses surface non-sensitive `velqora.meta` routing & failover notices via display names only (zero masked previews, fingerprints, or raw keys in chat telemetry), and zero browser requests ever contact third-party AI providers directly.
 
 ---
 

@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 2 (Part C)
+
+### Added
+- **Streaming Chat Workspace & 8-Agent Selector (`web/src/features/chat/` & `/workspace`):** Replaced the Sprint 1 unlocked workspace placeholder in `web/src/features/onboarding/workspace-gate.tsx` with the responsive `ChatWorkspace` (`chat-workspace.tsx`, `agent-modes.ts`, `markdown-renderer.tsx`), adding mobile drawer + desktop sidebar navigation across VELQORA's 8 specialized agent modes, Auto Mode vs explicit `GET /v1/models` manual model selector (indicating configured key readiness with `/onboarding` shortcuts), Privacy Shield toggle, and markdown code block rendering with Copy buttons.
+- **SSE Stream Parser & Failover Telemetry UI (`web/src/lib/api/sse-stream.ts` & `client.ts`):** Implemented chunked `ReadableStream` SSE parsing (`parseSseStream`) with `AbortController` stop/retry controls, smooth manual-scroll-respecting auto-scroll, non-sensitive `velqora.meta` routing/failover pills (e.g., *"Switched to Groq after Google AI Studio rate limit"*), structured `429` countdown/retry and `401`/`403` recovery banners, and hyphenated/underscored provider ID normalization in `web/src/lib/providers/config.ts`.
+- **Workspace Vitest, `axe` & Playwright E2E Tests (`web/tests/`):** Added unit/component/SSE parser tests (`chat-workspace.test.tsx`), light/dark WCAG 2.1 AA `axe-core` checks (`accessibility-axe.test.tsx`), and Playwright E2E verification (`chat-workspace.spec.ts`) covering Auto Mode streaming, simulated `429` failover pills, zero external provider network calls, and zero secret leaks in DOM/storage.
+
 ## [Unreleased] - Sprint 2 (Part B)
 
 ### Added

@@ -49,6 +49,7 @@
 | `S2-06` | Track 2 | Redis Circuit Breaker (`COOLING_DOWN`/`CIRCUIT_OPEN`/`INVALID`) + Pre-stream failover | `S2-05` | `Done` |
 | `S2-07` | Track 2 | Mid-stream continuation recovery (zero token duplication) + `POST /v1/chat/completions` + 2-of-3 Tier 1 gate | `S2-06` | `Done` |
 | `S2-08` | Track 4 | Full unit, security & contract tests against `mock-server/` (`429`, `401`, `503`, slow TTFT, mid-stream, sentinel leak) | `S2-07` | `Done` |
+| `S2-09` | Track 3 | Unlocked Next.js 15 Streaming Chat Workspace (`/workspace`), 8-agent selector, Auto/manual model picker, `velqora.meta` failover pills + WCAG 2.1 AA / Playwright E2E | `S2-07`, `S1-06` | `Done` |
 
 ---
 
