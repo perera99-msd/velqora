@@ -16,6 +16,7 @@ from ..core.passwords import constant_time_equal
 from ..core.provider_tester import ProviderTester
 from ..core.rate_limit import AuthRateLimiter, RateLimitExceededError
 from ..db.auth_repository import AuthRepository, ReauthGrantRecord
+from ..gateway.secrets import SecretStr
 from .deps import (
     AuthenticatedSession,
     get_broker_client,
@@ -110,18 +111,23 @@ async def test_key(
             detail="Key verification unavailable",
         ) from exc
 
-    plaintext_val: str | None = None
+    plaintext_secret: SecretStr | None = None
     try:
-        plaintext_val = str(unwrapped.pop("plaintext", ""))
+        raw_secret = unwrapped.pop("plaintext", None)
+        plaintext_secret = (
+            raw_secret if isinstance(raw_secret, SecretStr) else SecretStr(str(raw_secret or ""))
+        )
         result = await tester.test_key(
             provider_id=match.provider_id,
-            api_key=plaintext_val,
+            api_key=plaintext_secret.get_secret_value(),
             request_id=req_id,
         )
     finally:
         unwrapped.clear()
-        plaintext_val = None
-        del plaintext_val
+        if plaintext_secret is not None:
+            plaintext_secret.clear()
+        plaintext_secret = None
+        del plaintext_secret
 
     # Write 'test' event to vault.key_audit_log (and mark status='invalid' on 401/403)
     try:

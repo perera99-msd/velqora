@@ -92,3 +92,9 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 - All state-changing browser calls attach `X-CSRF-Token` from memory / `__Host-velqora_csrf` cookie and use `credentials: "include"`.
 - Protected key mutations (`POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, `DELETE /v1/keys`) attach `X-Reauth-Token` and automatically invoke the global Step-Up Re-Auth Modal to retry once on `403`.
 - No browser request ever contacts third-party AI providers directly.
+
+---
+
+## 9. Model & Provider Catalog (`GET /v1/models`)
+
+- **Public & Authenticated Enrichment:** Returns the validated catalog from `registry/models.json` (`catalog_version`, `schema_version`, `providers`, `models` with tiers, capabilities, context limits, and privacy/terms badges). When called with a valid `__Host-velqora_session` cookie, enriches each provider/model with non-secret `user_has_key` (`boolean`) and `user_key_status` (`active | invalid | none`) read exclusively from `vault.key_metadata`.

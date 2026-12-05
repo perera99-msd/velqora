@@ -7,12 +7,14 @@ Raw upstream bodies and plaintext keys are NEVER returned, logged, or re-raised.
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal, Protocol
 
 import httpx
+
+from ..gateway.egress import EgressGuard, EgressViolationError
+from ..gateway.registry import get_provider_catalog_map
 
 TestOutcome = Literal["ok", "invalid", "rate_limited", "provider_error", "timeout"]
 
@@ -46,20 +48,13 @@ class ProviderTester(Protocol):
 
 
 def _load_registry_base_urls(registry_dir: Path) -> dict[str, str]:
-    models_path = registry_dir / "models.json"
-    if not models_path.is_file():
-        return {}
     try:
-        raw = json.loads(models_path.read_text(encoding="utf-8"))
+        catalog = get_provider_catalog_map(registry_dir)
     except (OSError, ValueError):
         return {}
-    urls: dict[str, str] = {}
-    for provider in raw.get("providers", []):
-        pid = provider.get("id")
-        base_url = provider.get("base_url")
-        if isinstance(pid, str) and isinstance(base_url, str) and base_url.startswith("https://"):
-            urls[pid] = base_url.rstrip("/")
-    return urls
+    return {
+        pid: meta.base_url for pid, meta in catalog.items() if meta.base_url.startswith("https://")
+    }
 
 
 def _zero_bytearray(buf: bytearray) -> None:
@@ -87,6 +82,14 @@ class HttpProviderTester:
         self._timeout_seconds = timeout_seconds
         self._transport = transport
         self._mock_scenario_header = mock_scenario_header
+        self._egress = EgressGuard(
+            app_env=self._app_env,
+            registry_dir=registry_dir,
+            mock_provider_url=self._mock_url,
+            connect_timeout=timeout_seconds,
+            read_timeout=timeout_seconds,
+            total_timeout=timeout_seconds,
+        )
 
     def _resolve_target_url(self, provider_id: str) -> str | None:
         if self._app_env in {"local", "test"}:
@@ -111,6 +114,10 @@ class HttpProviderTester:
         key_buf = bytearray(api_key.encode("utf-8"))
         headers: dict[str, str] = {}
         try:
+            validated = self._egress.validate_outbound_url(
+                provider_id=provider_id,
+                url=target_url,
+            )
             headers = {
                 "Authorization": f"Bearer {key_buf.decode('utf-8')}",
                 "X-Request-Id": request_id,
@@ -119,12 +126,11 @@ class HttpProviderTester:
             if self._mock_scenario_header:
                 headers["X-Mock-Scenario"] = self._mock_scenario_header
 
-            async with httpx.AsyncClient(
-                timeout=self._timeout_seconds,
-                follow_redirects=False,
-                transport=self._transport,
-            ) as client:
-                resp = await client.get(target_url, headers=headers)
+            async with self._egress.build_client(transport=self._transport) as client:
+                resp = await client.get(validated.url, headers=headers)
+            self._egress.assert_not_redirect(resp)
+        except EgressViolationError:
+            return KeyTestResult("provider_error", OUTCOME_MESSAGES["provider_error"])
         except httpx.TimeoutException:
             return KeyTestResult("timeout", OUTCOME_MESSAGES["timeout"])
         except Exception:
