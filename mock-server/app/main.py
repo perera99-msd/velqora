@@ -24,6 +24,7 @@ SUPPORTED_SCENARIOS = (
     "mock-503",
     "mock-slow-ttft",
     "mock-midstream-error",
+    "mock-continuation-overlap",
     "mock-malformed-json",
 )
 
@@ -134,6 +135,35 @@ async def _stream_midstream_error(completion_id: str, model: str) -> AsyncIterat
     yield f"data: {json.dumps(error_payload)}\n\n"
 
 
+def _extract_continuation_prefix(messages: list[ChatMessage]) -> str:
+    """Return prior assistant partial text if present, else a deterministic overlap prefix."""
+    for msg in reversed(messages):
+        if msg.role == "assistant" and msg.content:
+            return msg.content
+    return "Partial tokens received "
+
+
+async def _stream_continuation_overlap(
+    completion_id: str,
+    model: str,
+    prefix: str,
+) -> AsyncIterator[str]:
+    yield _build_sse_chunk(completion_id, model, prefix)
+    await asyncio.sleep(0.01)
+    for token in ("recovered ", "cleanly."):
+        yield _build_sse_chunk(completion_id, model, token)
+        await asyncio.sleep(0.01)
+    done_chunk = {
+        "id": completion_id,
+        "object": "chat.completion.chunk",
+        "created": int(time.time()),
+        "model": model,
+        "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+    }
+    yield f"data: {json.dumps(done_chunk)}\n\n"
+    yield "data: [DONE]\n\n"
+
+
 async def _stream_malformed_json() -> AsyncIterator[str]:
     yield "data: {not_valid_json_chunk\n\n"
 
@@ -221,6 +251,34 @@ async def chat_completions(
         return StreamingResponse(
             _stream_midstream_error(completion_id, payload.model),
             media_type="text/event-stream",
+        )
+
+    if scenario == "mock-continuation-overlap":
+        overlap_prefix = _extract_continuation_prefix(payload.messages)
+        if payload.stream:
+            return StreamingResponse(
+                _stream_continuation_overlap(completion_id, payload.model, overlap_prefix),
+                media_type="text/event-stream",
+            )
+        return JSONResponse(
+            status_code=200,
+            content={
+                "id": completion_id,
+                "object": "chat.completion",
+                "created": int(time.time()),
+                "model": payload.model,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": f"{overlap_prefix}recovered cleanly.",
+                        },
+                        "finish_reason": "stop",
+                    }
+                ],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 6, "total_tokens": 18},
+            },
         )
 
     delay_ms = max(0, x_mock_delay_ms) if scenario == "mock-slow-ttft" else 0
@@ -333,6 +391,34 @@ async def _stream_gemini_midstream_drop() -> AsyncIterator[str]:
     yield f"data: {json.dumps(err)}\n\n"
 
 
+async def _stream_gemini_continuation_overlap(prefix: str) -> AsyncIterator[str]:
+    for piece in (prefix, "recovered ", "cleanly."):
+        chunk = {
+            "candidates": [
+                {
+                    "content": {"role": "model", "parts": [{"text": piece}]},
+                    "finishReason": None,
+                }
+            ]
+        }
+        yield f"data: {json.dumps(chunk)}\n\n"
+        await asyncio.sleep(0.01)
+    done_chunk = {
+        "candidates": [
+            {
+                "content": {"role": "model", "parts": []},
+                "finishReason": "STOP",
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 12,
+            "candidatesTokenCount": 6,
+            "totalTokenCount": 18,
+        },
+    }
+    yield f"data: {json.dumps(done_chunk)}\n\n"
+
+
 @app.post("/v1beta/models/{model_path:path}", response_model=None)
 async def mock_gemini_generate(
     model_path: str,
@@ -341,7 +427,6 @@ async def mock_gemini_generate(
     x_mock_delay_ms: int = Header(default=2500),
 ) -> Response:
     """Simulate Google Gemini generateContent and streamGenerateContent."""
-    del payload
     if err := _scenario_error_response(x_mock_scenario):
         return err
     if x_mock_scenario == "mock-slow-ttft" and x_mock_delay_ms > 0:
@@ -351,6 +436,19 @@ async def mock_gemini_generate(
         if x_mock_scenario == "mock-midstream-error":
             return StreamingResponse(
                 _stream_gemini_midstream_drop(),
+                media_type="text/event-stream",
+            )
+        if x_mock_scenario == "mock-continuation-overlap":
+            prefix = "Partial Gemini "
+            for item in reversed(payload.get("contents") or []):
+                if isinstance(item, dict) and item.get("role") == "model":
+                    parts = item.get("parts") or []
+                    text = "".join(str(p.get("text", "")) for p in parts if isinstance(p, dict))
+                    if text:
+                        prefix = text
+                        break
+            return StreamingResponse(
+                _stream_gemini_continuation_overlap(prefix),
                 media_type="text/event-stream",
             )
         return StreamingResponse(_stream_gemini_ok(), media_type="text/event-stream")
@@ -596,6 +694,27 @@ async def mock_internal_record_test(
             content={"error": {"code": "NOT_FOUND", "message": "Key not found"}},
         )
     status_val = "invalid" if body.mark_invalid else "active"
+    return JSONResponse(
+        status_code=200,
+        content={"key_id": body.key_id, "status": status_val, "audited": True},
+    )
+
+
+@app.post("/internal/v1/keys/record-use")
+async def mock_internal_record_use(
+    body: MockInternalRecordTestRequest,
+    authorization: str | None = Header(default=None),
+) -> Response:
+    if err := _require_bearer_auth(authorization):
+        return err
+    rec = _MOCK_KEYS.get(body.key_id)
+    if rec is None or rec["user_id"] != body.user_id:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "NOT_FOUND", "message": "Key not found"}},
+        )
+    status_val = "invalid" if body.mark_invalid else rec.get("status", "active")
+    rec["status"] = status_val
     return JSONResponse(
         status_code=200,
         content={"key_id": body.key_id, "status": status_val, "audited": True},

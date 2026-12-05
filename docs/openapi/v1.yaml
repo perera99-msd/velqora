@@ -918,8 +918,11 @@ paths:
 
   /v1/chat/completions:
     post:
-      summary: OpenAI-compatible Virtual Developer Gateway using scoped vq_ virtual keys
+      tags: ["Chat & Routing Gateway (Zone 3)"]
+      summary: Auto-routed streaming/non-streaming BYOK Chat Completions Gateway (and Virtual vq_ Gateway)
       security:
+        - SessionCookie: []
+          CsrfHeader: []
         - VirtualGatewayBearer: []
       requestBody:
         required: true
@@ -929,7 +932,7 @@ paths:
               $ref: "#/components/schemas/OpenAIChatCompletionRequest"
       responses:
         "200":
-          description: Chat completion response or SSE stream
+          description: Chat completion response or SSE stream (including velqora.meta routing metadata)
           content:
             application/json:
               schema:
@@ -937,6 +940,36 @@ paths:
             text/event-stream:
               schema:
                 type: string
+        "401":
+          description: Authentication required or invalid session
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Onboarding incomplete (< 2 Tier 1 keys), MFA required, or CSRF check failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Request validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: User/IP chat rate limit or all eligible provider candidates rate-limited
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "503":
+          description: All eligible provider candidates failed or unavailable
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /internal/health:
     get:
@@ -1110,6 +1143,38 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/InternalRecordTestResponse"
+        "401":
+          description: Unauthorized internal caller
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+        "404":
+          description: Key not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalErrorResponse"
+
+  /internal/v1/keys/record-use:
+    post:
+      tags: ["Internal Key Broker (Zone 4)"]
+      summary: Record an immutable key use audit event and optionally mark metadata status invalid
+      security:
+        - InternalServiceBearer: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InternalRecordUseRequest"
+      responses:
+        "200":
+          description: Use audit event recorded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InternalRecordUseResponse"
         "401":
           description: Unauthorized internal caller
           content:
@@ -1552,10 +1617,11 @@ components:
 
     OpenAIChatCompletionRequest:
       type: object
-      required: [model, messages]
+      required: [messages]
       properties:
         model:
           type: string
+          default: auto
         messages:
           type: array
           minItems: 1
@@ -1575,22 +1641,84 @@ components:
           type: number
           minimum: 0
           maximum: 2
+        max_tokens:
+          type: integer
+          minimum: 1
+          maximum: 32768
+        agent_mode:
+          type: string
+          default: general
+        privacy_shield:
+          type: boolean
+          default: false
+        allow_paid_escalation:
+          type: boolean
+          default: false
+
+    VelqoraFailoverEvent:
+      type: object
+      required: [from_provider_id, from_model_id, reason]
+      properties:
+        from_provider_id:
+          type: string
+        from_model_id:
+          type: string
+        reason:
+          type: string
+        status_code:
+          type: ["integer", "null"]
+        retry_after_seconds:
+          type: ["integer", "null"]
+
+    VelqoraRouteMeta:
+      type: object
+      required: [provider_id, model_id, tier, agent_mode, failover_count, recovered_midstream, failover_events]
+      properties:
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        tier:
+          type: string
+        agent_mode:
+          type: string
+        failover_count:
+          type: integer
+        recovered_midstream:
+          type: boolean
+        failover_events:
+          type: array
+          items:
+            $ref: "#/components/schemas/VelqoraFailoverEvent"
 
     OpenAIChatCompletionResponse:
       type: object
-      required: [id, object, model, choices]
+      required: [id, object, created, model, choices, velqora_meta]
       properties:
         id:
           type: string
         object:
           type: string
           const: chat.completion
+        created:
+          type: integer
         model:
           type: string
         choices:
           type: array
           items:
             type: object
+        usage:
+          type: object
+          properties:
+            prompt_tokens:
+              type: integer
+            completion_tokens:
+              type: integer
+            total_tokens:
+              type: integer
+        velqora_meta:
+          $ref: "#/components/schemas/VelqoraRouteMeta"
 
     InternalErrorResponse:
       type: object
@@ -1743,6 +1871,32 @@ components:
           type: boolean
 
     InternalRecordTestResponse:
+      type: object
+      required: [key_id, status, audited]
+      properties:
+        key_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: [active, invalid]
+        audited:
+          type: boolean
+
+    InternalRecordUseRequest:
+      type: object
+      required: [user_id, key_id, mark_invalid]
+      properties:
+        user_id:
+          type: string
+          format: uuid
+        key_id:
+          type: string
+          format: uuid
+        mark_invalid:
+          type: boolean
+
+    InternalRecordUseResponse:
       type: object
       required: [key_id, status, audited]
       properties:
