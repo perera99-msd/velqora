@@ -41,7 +41,7 @@ ci-local: ## Run the exact local CI verification commands (mirrors .github/workf
 	uv run --no-project --with-requirements requirements-ci.txt ruff format --check api key-broker mock-server scripts tests
 	uv run --no-project --with-requirements requirements-ci.txt pytest -v tests/security/test_secret_leak.py
 	uv run --no-project --with-requirements requirements-ci.txt pytest
-	cd web && npm run typecheck
+	cd web && npm run typecheck && npm test && npm run build
 
 secret-scan: ## Scan repository for accidental secrets using gitleaks
 	gitleaks detect --source . --config .gitleaks.toml --verbose

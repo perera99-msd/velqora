@@ -83,3 +83,12 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 - **Ownership:** Returns `404` if `key_id` does not exist or belongs to a different user.
 - **Rate Limiting:** Enforces strict per-user AND per-IP Redis sliding-window limits, returning `429` with `Retry-After` header on exhaustion.
 - **Normalized Response (`200 OK`):** Returns strictly `{ "outcome": "ok|invalid|rate_limited|provider_error|timeout", "message": "<concise plain English>" }`. Raw upstream provider response bodies and plaintext key material are never returned.
+
+---
+
+## 8. Web OpenAPI Client Alignment (`web/src/lib/api/`)
+
+- `web/src/lib/api/types.ts` and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml`.
+- All state-changing browser calls attach `X-CSRF-Token` from memory / `__Host-velqora_csrf` cookie and use `credentials: "include"`.
+- Protected key mutations (`POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, `DELETE /v1/keys`) attach `X-Reauth-Token` and automatically invoke the global Step-Up Re-Auth Modal to retry once on `403`.
+- No browser request ever contacts third-party AI providers directly.
