@@ -729,9 +729,158 @@ paths:
                   provider_kill_switches:
                     type: object
 
+  /v1/folders:
+    get:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: List user chat folders ordered by sort_order and creation time
+      responses:
+        "200":
+          description: User-scoped chat folders
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folders]
+                properties:
+                  folders:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ChatFolder"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Create a new user-scoped chat folder
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFolderCreateRequest"
+      responses:
+        "201":
+          description: Folder created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatFolder"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: CSRF or MFA check failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/folders/{folder_id}:
+    patch:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Rename or reorder a user chat folder
+      parameters:
+        - name: folder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatFolderUpdateRequest"
+      responses:
+        "200":
+          description: Folder updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatFolder"
+        "404":
+          description: Folder not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Delete a user chat folder (threads remain and become unfiled)
+      parameters:
+        - name: folder_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Folder deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folder_id, deleted]
+                properties:
+                  folder_id:
+                    type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
+        "404":
+          description: Folder not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/threads:
     get:
-      summary: List user chat threads
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: List and search user chat threads (supports folder filter, full-text search q, pagination)
+      parameters:
+        - name: folder_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: q
+          in: query
+          required: false
+          description: Full-text search across thread titles and message contents
+          schema:
+            type: string
+            maxLength: 200
+        - name: include_archived
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
       responses:
         "200":
           description: User-scoped threads
@@ -739,45 +888,161 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [threads]
+                required: [threads, total, limit, offset]
                 properties:
                   threads:
                     type: array
                     items:
-                      $ref: "#/components/schemas/Thread"
+                      $ref: "#/components/schemas/ChatThread"
+                  total:
+                    type: integer
+                  limit:
+                    type: integer
+                  offset:
+                    type: integer
     post:
+      tags: ["Chat History & Folders (Zone 3)"]
       summary: Create a new agent chat thread
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              required: [agent_id]
-              properties:
-                agent_id:
-                  type: string
-                  enum:
-                    - general_chat
-                    - code_architect
-                    - image_studio
-                    - video_studio
-                    - data_analyst
-                    - deep_research_rag
-                    - voice_audio_studio
-                    - council_consensus
-                title:
-                  type: string
-                folder_id:
-                  type: string
-                  format: uuid
+              $ref: "#/components/schemas/ChatThreadCreateRequest"
       responses:
         "201":
           description: Thread created
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/Thread"
+                $ref: "#/components/schemas/ChatThread"
+        "404":
+          description: Referenced folder not found for current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/threads/{thread_id}:
+    get:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Retrieve thread metadata and full branched message tree
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Thread detail with full branched messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThreadDetailResponse"
+        "404":
+          description: Thread not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Rename, move to folder, pin/unpin, or archive/unarchive a thread
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatThreadUpdateRequest"
+      responses:
+        "200":
+          description: Thread updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatThread"
+        "404":
+          description: Thread or target folder not found for current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Delete a thread and cascade-delete its messages
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Thread deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [thread_id, deleted]
+                properties:
+                  thread_id:
+                    type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
+        "404":
+          description: Thread not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/threads/{thread_id}/messages/{message_id}/branch:
+    post:
+      tags: ["Chat History & Folders (Zone 3)"]
+      summary: Create a sibling branched message from parent_message_id (edit-and-resend or retry-from-scratch)
+      parameters:
+        - name: thread_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: message_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChatMessageBranchRequest"
+      responses:
+        "201":
+          description: Sibling branch message created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChatMessageRecord"
+        "404":
+          description: Thread or message not found for current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /v1/threads/{thread_id}/messages:
     post:
@@ -952,8 +1217,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Referenced thread_id or parent_message_id not found for current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "422":
-          description: Request validation error
+          description: Request validation error or Hard Execution Guard blocked an incompatible manual model
           content:
             application/json:
               schema:
@@ -1516,6 +1787,236 @@ components:
         allow_paid_escalation:
           type: boolean
           default: false
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        parent_message_id:
+          type: ["string", "null"]
+          format: uuid
+        continue_message_id:
+          type: ["string", "null"]
+          format: uuid
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatAttachmentMeta"
+
+    ChatAttachmentMeta:
+      type: object
+      required: [filename]
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content_type:
+          type: ["string", "null"]
+          maxLength: 128
+
+    ProviderTermBadges:
+      type: object
+      required: [training_policy, commercial_ok, prototyping_only, quota_note]
+      properties:
+        training_policy:
+          type: string
+        commercial_ok:
+          type: boolean
+        prototyping_only:
+          type: boolean
+        quota_note:
+          type: string
+        ui_badge:
+          type: string
+
+    IntentDelegationCard:
+      type: object
+      required: [intent, target_agent, target_studio_label, has_compatible_key]
+      properties:
+        intent:
+          type: string
+          enum: [image_gen, video_gen, data_analysis, audio_stt, audio_tts]
+        target_agent:
+          type: string
+        target_studio_label:
+          type: string
+        has_compatible_key:
+          type: boolean
+        cta_route:
+          type: ["string", "null"]
+        cta_label:
+          type: ["string", "null"]
+        recommended_providers:
+          type: array
+          items:
+            type: string
+        onboarding_route:
+          type: ["string", "null"]
+        latency_ms:
+          type: number
+
+    ChatFolder:
+      type: object
+      required: [folder_id, name, sort_order, created_at, updated_at]
+      properties:
+        folder_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sort_order:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ChatFolderCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sort_order:
+          type: integer
+          default: 0
+
+    ChatFolderUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sort_order:
+          type: integer
+
+    ChatThread:
+      type: object
+      required: [thread_id, title, agent_mode, pinned, created_at, updated_at]
+      properties:
+        thread_id:
+          type: string
+          format: uuid
+        folder_id:
+          type: ["string", "null"]
+          format: uuid
+        title:
+          type: string
+          maxLength: 255
+        agent_mode:
+          type: string
+          maxLength: 64
+        pinned:
+          type: boolean
+        archived_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ChatThreadCreateRequest:
+      type: object
+      properties:
+        agent_mode:
+          type: string
+          default: general
+          maxLength: 64
+        title:
+          type: string
+          default: New Chat
+          maxLength: 255
+        folder_id:
+          type: ["string", "null"]
+          format: uuid
+
+    ChatThreadUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        folder_id:
+          type: ["string", "null"]
+          format: uuid
+        pinned:
+          type: boolean
+        archived:
+          type: boolean
+
+    ChatMessageRecord:
+      type: object
+      required: [message_id, thread_id, role, content, status, metadata_json, created_at]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        thread_id:
+          type: string
+          format: uuid
+        parent_message_id:
+          type: ["string", "null"]
+          format: uuid
+        role:
+          type: string
+          enum: [system, user, assistant, tool]
+        content:
+          type: string
+        status:
+          type: string
+          enum: [completed, streaming, interrupted, error]
+        provider_id:
+          type: ["string", "null"]
+        model_id:
+          type: ["string", "null"]
+        provider_error_code:
+          type: ["string", "null"]
+        metadata_json:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+
+    ChatThreadDetailResponse:
+      type: object
+      required: [thread, messages, branch_groups]
+      properties:
+        thread:
+          $ref: "#/components/schemas/ChatThread"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessageRecord"
+        branch_groups:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              format: uuid
+
+    ChatMessageBranchRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum: [system, user, assistant, tool]
+        metadata_json:
+          type: object
         attachment_file_ids:
           type: array
           items:
@@ -1654,6 +2155,236 @@ components:
         allow_paid_escalation:
           type: boolean
           default: false
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        parent_message_id:
+          type: ["string", "null"]
+          format: uuid
+        continue_message_id:
+          type: ["string", "null"]
+          format: uuid
+        attachments:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatAttachmentMeta"
+
+    ChatAttachmentMeta:
+      type: object
+      required: [filename]
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+        content_type:
+          type: ["string", "null"]
+          maxLength: 128
+
+    ProviderTermBadges:
+      type: object
+      required: [training_policy, commercial_ok, prototyping_only, quota_note]
+      properties:
+        training_policy:
+          type: string
+        commercial_ok:
+          type: boolean
+        prototyping_only:
+          type: boolean
+        quota_note:
+          type: string
+        ui_badge:
+          type: string
+
+    IntentDelegationCard:
+      type: object
+      required: [intent, target_agent, target_studio_label, has_compatible_key]
+      properties:
+        intent:
+          type: string
+          enum: [image_gen, video_gen, data_analysis, audio_stt, audio_tts]
+        target_agent:
+          type: string
+        target_studio_label:
+          type: string
+        has_compatible_key:
+          type: boolean
+        cta_route:
+          type: ["string", "null"]
+        cta_label:
+          type: ["string", "null"]
+        recommended_providers:
+          type: array
+          items:
+            type: string
+        onboarding_route:
+          type: ["string", "null"]
+        latency_ms:
+          type: number
+
+    ChatFolder:
+      type: object
+      required: [folder_id, name, sort_order, created_at, updated_at]
+      properties:
+        folder_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sort_order:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ChatFolderCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sort_order:
+          type: integer
+          default: 0
+
+    ChatFolderUpdateRequest:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        sort_order:
+          type: integer
+
+    ChatThread:
+      type: object
+      required: [thread_id, title, agent_mode, pinned, created_at, updated_at]
+      properties:
+        thread_id:
+          type: string
+          format: uuid
+        folder_id:
+          type: ["string", "null"]
+          format: uuid
+        title:
+          type: string
+          maxLength: 255
+        agent_mode:
+          type: string
+          maxLength: 64
+        pinned:
+          type: boolean
+        archived_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    ChatThreadCreateRequest:
+      type: object
+      properties:
+        agent_mode:
+          type: string
+          default: general
+          maxLength: 64
+        title:
+          type: string
+          default: New Chat
+          maxLength: 255
+        folder_id:
+          type: ["string", "null"]
+          format: uuid
+
+    ChatThreadUpdateRequest:
+      type: object
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 255
+        folder_id:
+          type: ["string", "null"]
+          format: uuid
+        pinned:
+          type: boolean
+        archived:
+          type: boolean
+
+    ChatMessageRecord:
+      type: object
+      required: [message_id, thread_id, role, content, status, metadata_json, created_at]
+      properties:
+        message_id:
+          type: string
+          format: uuid
+        thread_id:
+          type: string
+          format: uuid
+        parent_message_id:
+          type: ["string", "null"]
+          format: uuid
+        role:
+          type: string
+          enum: [system, user, assistant, tool]
+        content:
+          type: string
+        status:
+          type: string
+          enum: [completed, streaming, interrupted, error]
+        provider_id:
+          type: ["string", "null"]
+        model_id:
+          type: ["string", "null"]
+        provider_error_code:
+          type: ["string", "null"]
+        metadata_json:
+          type: object
+        created_at:
+          type: string
+          format: date-time
+
+    ChatThreadDetailResponse:
+      type: object
+      required: [thread, messages, branch_groups]
+      properties:
+        thread:
+          $ref: "#/components/schemas/ChatThread"
+        messages:
+          type: array
+          items:
+            $ref: "#/components/schemas/ChatMessageRecord"
+        branch_groups:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+              format: uuid
+
+    ChatMessageBranchRequest:
+      type: object
+      required: [content]
+      properties:
+        content:
+          type: string
+          minLength: 1
+        role:
+          type: string
+          enum: [system, user, assistant, tool]
+        metadata_json:
+          type: object
 
     VelqoraFailoverEvent:
       type: object
@@ -1690,6 +2421,21 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/VelqoraFailoverEvent"
+        provider_terms:
+          $ref: "#/components/schemas/ProviderTermBadges"
+        delegation:
+          oneOf:
+            - $ref: "#/components/schemas/IntentDelegationCard"
+            - type: "null"
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        user_message_id:
+          type: ["string", "null"]
+          format: uuid
+        assistant_message_id:
+          type: ["string", "null"]
+          format: uuid
 
     OpenAIChatCompletionResponse:
       type: object
@@ -1947,6 +2693,8 @@ components:
           enum: [active, invalid, none]
         privacy_and_terms:
           type: object
+        provider_terms:
+          $ref: "#/components/schemas/ProviderTermBadges"
 
     CatalogProviderItem:
       type: object
@@ -1982,6 +2730,8 @@ components:
           enum: [active, invalid, none]
         privacy_and_terms:
           type: object
+        provider_terms:
+          $ref: "#/components/schemas/ProviderTermBadges"
         rate_limits:
           type: object
         models:

@@ -817,3 +817,229 @@ async def mock_create_key(body: MockInternalStoreRequest) -> JSONResponse:
             "created_at": "2026-12-04T00:00:00Z",
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 3 Part A: Chat Folders, Threads & Branching contract stubs
+# ---------------------------------------------------------------------------
+_MOCK_FOLDERS: dict[str, dict[str, Any]] = {}
+_MOCK_THREADS: dict[str, dict[str, Any]] = {}
+_MOCK_MESSAGES: dict[str, list[dict[str, Any]]] = {}
+
+
+class MockFolderCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    sort_order: int = 0
+
+
+class MockFolderUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    sort_order: int | None = None
+
+
+class MockThreadCreateRequest(BaseModel):
+    agent_mode: str = Field(default="general", max_length=64)
+    title: str = Field(default="New Chat", max_length=255)
+    folder_id: str | None = None
+
+
+class MockThreadUpdateRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    folder_id: str | None = None
+    pinned: bool | None = None
+    archived: bool | None = None
+
+
+class MockBranchCreateRequest(BaseModel):
+    content: str = Field(min_length=1)
+    role: str = "user"
+    metadata_json: dict[str, Any] = Field(default_factory=dict)
+
+
+@app.get("/v1/folders")
+async def mock_list_folders() -> JSONResponse:
+    folders = sorted(
+        _MOCK_FOLDERS.values(),
+        key=lambda f: (int(f["sort_order"]), str(f["created_at"])),
+    )
+    return JSONResponse(status_code=200, content={"folders": folders})
+
+
+@app.post("/v1/folders", status_code=201)
+async def mock_create_folder(body: MockFolderCreateRequest) -> JSONResponse:
+    now_iso = "2026-12-05T00:00:00Z"
+    fid = str(uuid.uuid4())
+    folder = {
+        "folder_id": fid,
+        "name": body.name,
+        "sort_order": body.sort_order,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_FOLDERS[fid] = folder
+    return JSONResponse(status_code=201, content=folder)
+
+
+@app.patch("/v1/folders/{folder_id}")
+async def mock_update_folder(folder_id: str, body: MockFolderUpdateRequest) -> JSONResponse:
+    folder = _MOCK_FOLDERS.get(folder_id)
+    if folder is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Folder not found"}},
+        )
+    if body.name is not None:
+        folder["name"] = body.name
+    if body.sort_order is not None:
+        folder["sort_order"] = body.sort_order
+    return JSONResponse(status_code=200, content=folder)
+
+
+@app.delete("/v1/folders/{folder_id}")
+async def mock_delete_folder(folder_id: str) -> JSONResponse:
+    if folder_id not in _MOCK_FOLDERS:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Folder not found"}},
+        )
+    _MOCK_FOLDERS.pop(folder_id, None)
+    for t in _MOCK_THREADS.values():
+        if t.get("folder_id") == folder_id:
+            t["folder_id"] = None
+    return JSONResponse(status_code=200, content={"folder_id": folder_id, "deleted": True})
+
+
+@app.get("/v1/threads")
+async def mock_list_threads(
+    folder_id: str | None = None,
+    q: str | None = None,
+    include_archived: bool = False,
+    limit: int = 50,
+    offset: int = 0,
+) -> JSONResponse:
+    items = list(_MOCK_THREADS.values())
+    if not include_archived:
+        items = [t for t in items if t.get("archived_at") is None]
+    if folder_id is not None:
+        items = [t for t in items if t.get("folder_id") == folder_id]
+    if q:
+        needle = q.strip().lower()
+        items = [
+            t
+            for t in items
+            if needle in str(t.get("title", "")).lower()
+            or any(
+                needle in str(m.get("content", "")).lower()
+                for m in _MOCK_MESSAGES.get(str(t["thread_id"]), [])
+            )
+        ]
+    total = len(items)
+    sliced = items[offset : offset + limit]
+    return JSONResponse(
+        status_code=200,
+        content={"threads": sliced, "total": total, "limit": limit, "offset": offset},
+    )
+
+
+@app.post("/v1/threads", status_code=201)
+async def mock_create_thread(body: MockThreadCreateRequest) -> JSONResponse:
+    now_iso = "2026-12-05T00:00:00Z"
+    tid = str(uuid.uuid4())
+    thread = {
+        "thread_id": tid,
+        "folder_id": body.folder_id,
+        "title": body.title,
+        "agent_mode": body.agent_mode,
+        "pinned": False,
+        "archived_at": None,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_THREADS[tid] = thread
+    _MOCK_MESSAGES[tid] = []
+    return JSONResponse(status_code=201, content=thread)
+
+
+@app.get("/v1/threads/{thread_id}")
+async def mock_get_thread(thread_id: str) -> JSONResponse:
+    thread = _MOCK_THREADS.get(thread_id)
+    if thread is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Thread not found"}},
+        )
+    msgs = _MOCK_MESSAGES.get(thread_id, [])
+    groups: dict[str, list[str]] = {}
+    for m in msgs:
+        key = str(m["parent_message_id"]) if m.get("parent_message_id") else "root"
+        groups.setdefault(key, []).append(str(m["message_id"]))
+    return JSONResponse(
+        status_code=200,
+        content={"thread": thread, "messages": msgs, "branch_groups": groups},
+    )
+
+
+@app.patch("/v1/threads/{thread_id}")
+async def mock_update_thread(thread_id: str, body: MockThreadUpdateRequest) -> JSONResponse:
+    thread = _MOCK_THREADS.get(thread_id)
+    if thread is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Thread not found"}},
+        )
+    if body.title is not None:
+        thread["title"] = body.title
+    if "folder_id" in body.model_fields_set:
+        thread["folder_id"] = body.folder_id
+    if body.pinned is not None:
+        thread["pinned"] = body.pinned
+    if body.archived is not None:
+        thread["archived_at"] = "2026-12-05T00:00:00Z" if body.archived else None
+    return JSONResponse(status_code=200, content=thread)
+
+
+@app.delete("/v1/threads/{thread_id}")
+async def mock_delete_thread(thread_id: str) -> JSONResponse:
+    if thread_id not in _MOCK_THREADS:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Thread not found"}},
+        )
+    _MOCK_THREADS.pop(thread_id, None)
+    _MOCK_MESSAGES.pop(thread_id, None)
+    return JSONResponse(status_code=200, content={"thread_id": thread_id, "deleted": True})
+
+
+@app.post("/v1/threads/{thread_id}/messages/{message_id}/branch", status_code=201)
+async def mock_branch_message(
+    thread_id: str,
+    message_id: str,
+    body: MockBranchCreateRequest,
+) -> JSONResponse:
+    if thread_id not in _MOCK_THREADS:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Thread not found"}},
+        )
+    msgs = _MOCK_MESSAGES.setdefault(thread_id, [])
+    target = next((m for m in msgs if m["message_id"] == message_id), None)
+    if target is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Message not found"}},
+        )
+    new_msg = {
+        "message_id": str(uuid.uuid4()),
+        "thread_id": thread_id,
+        "parent_message_id": target.get("parent_message_id"),
+        "role": body.role,
+        "content": body.content,
+        "status": "completed",
+        "provider_id": None,
+        "model_id": None,
+        "provider_error_code": None,
+        "metadata_json": body.metadata_json,
+        "created_at": "2026-12-05T00:00:00Z",
+    }
+    msgs.append(new_msg)
+    return JSONResponse(status_code=201, content=new_msg)
