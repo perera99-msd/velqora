@@ -10,7 +10,7 @@ from fastapi import APIRouter, Depends, Request
 from ..core.config import GatewaySettings
 from ..core.passwords import hash_token
 from ..db.auth_repository import AuthRepository, KeyMetadataRecord
-from ..gateway.registry import load_model_registry
+from ..gateway.registry import build_provider_terms, load_model_registry
 from .deps import get_cfg, get_repo
 
 router = APIRouter(tags=["Model Registry & Catalog (Zone 3)"])
@@ -71,6 +71,8 @@ async def list_models_catalog(
         tier = str(prov.get("tier", "tier_2"))
         zero_key_pool = bool(prov.get("zero_key_pool", False))
         privacy = dict(prov.get("privacy_and_terms", {}))
+        rate_limits = dict(prov.get("rate_limits", {}))
+        provider_terms = build_provider_terms(privacy, rate_limits)
 
         key_status = key_statuses.get(pid, "none")
         has_key = key_status == "active" or zero_key_pool
@@ -89,6 +91,7 @@ async def list_models_catalog(
                 "user_has_key": has_key,
                 "user_key_status": key_status,
                 "privacy_and_terms": privacy,
+                "provider_terms": provider_terms,
             }
             prov_models_out.append(item)
             models_out.append(item)
@@ -105,7 +108,8 @@ async def list_models_catalog(
                 "user_has_key": has_key,
                 "user_key_status": key_status,
                 "privacy_and_terms": privacy,
-                "rate_limits": dict(prov.get("rate_limits", {})),
+                "provider_terms": provider_terms,
+                "rate_limits": rate_limits,
                 "models": prov_models_out,
             }
         )

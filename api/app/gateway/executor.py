@@ -6,7 +6,7 @@ import json
 import logging
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -28,7 +28,7 @@ from .adapters import (
     get_adapter_for_provider,
 )
 from .egress import EgressGuard, EgressViolationError
-from .registry import ProviderMetadata
+from .registry import ProviderMetadata, build_provider_terms
 from .router import AutoRouter, ProviderHealthTracker, RouteCandidate, UserActiveKey
 from .secrets import SecretStr
 
@@ -129,9 +129,14 @@ class RouteExecutionMeta:
     failover_count: int = 0
     recovered_midstream: bool = False
     failover_events: tuple[FailoverEvent, ...] = field(default_factory=tuple)
+    provider_terms: dict[str, Any] | None = None
+    delegation: dict[str, Any] | None = None
+    thread_id: str | None = None
+    user_message_id: str | None = None
+    assistant_message_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        out: dict[str, Any] = {
             "provider_id": self.provider_id,
             "model_id": self.model_id,
             "tier": self.tier,
@@ -140,6 +145,17 @@ class RouteExecutionMeta:
             "recovered_midstream": self.recovered_midstream,
             "failover_events": [ev.to_dict() for ev in self.failover_events],
         }
+        if self.provider_terms is not None:
+            out["provider_terms"] = dict(self.provider_terms)
+        if self.delegation is not None:
+            out["delegation"] = dict(self.delegation)
+        if self.thread_id is not None:
+            out["thread_id"] = self.thread_id
+        if self.user_message_id is not None:
+            out["user_message_id"] = self.user_message_id
+        if self.assistant_message_id is not None:
+            out["assistant_message_id"] = self.assistant_message_id
+        return out
 
 
 @dataclass(frozen=True)
@@ -420,6 +436,12 @@ class ChatGatewayExecutor:
             message="No healthy provider key could complete the request.",
         )
 
+    def _provider_terms_for(self, provider_id: str) -> dict[str, Any] | None:
+        meta = self._catalog.get(provider_id)
+        if meta is None:
+            return None
+        return build_provider_terms(meta.privacy_and_terms, meta.rate_limits)
+
     async def execute_completion(
         self,
         *,
@@ -434,8 +456,21 @@ class ChatGatewayExecutor:
         max_tokens: int | None = None,
         request_id: str,
         mock_scenarios: dict[str, str] | None = None,
+        extra_required_capabilities: Sequence[str] = (),
+        delegation: dict[str, Any] | None = None,
+        thread_id: str | None = None,
+        user_message_id: str | None = None,
+        assistant_message_id: str | None = None,
     ) -> ChatExecutionResult:
         """Execute non-streaming completion with bounded real-time failover."""
+        self._router.check_manual_model_compatibility(
+            user_keys=user_keys,
+            model=model,
+            agent_mode=agent_mode,
+            extra_required_capabilities=extra_required_capabilities,
+            allow_paid_escalation=allow_paid_escalation,
+            privacy_shield=privacy_shield,
+        )
         estimated_tokens = max(1, sum(len(m.content) for m in messages) // 4)
         candidates = await self._router.select_candidates(
             user_id=user_id,
@@ -528,6 +563,11 @@ class ChatGatewayExecutor:
                 failover_count=len(failover_events),
                 recovered_midstream=False,
                 failover_events=tuple(failover_events),
+                provider_terms=self._provider_terms_for(candidate.provider_id),
+                delegation=delegation,
+                thread_id=thread_id,
+                user_message_id=user_message_id,
+                assistant_message_id=assistant_message_id,
             )
             return ChatExecutionResult(completion=completion, meta=meta)
 
@@ -551,8 +591,25 @@ class ChatGatewayExecutor:
         max_tokens: int | None = None,
         request_id: str,
         mock_scenarios: dict[str, str] | None = None,
+        extra_required_capabilities: Sequence[str] = (),
+        delegation: dict[str, Any] | None = None,
+        thread_id: str | None = None,
+        user_message_id: str | None = None,
+        assistant_message_id: str | None = None,
+        on_stream_complete: Callable[[str, RouteExecutionMeta], Awaitable[None]] | None = None,
+        on_stream_interrupted: (
+            Callable[[str, str, RouteExecutionMeta], Awaitable[None]] | None
+        ) = None,
     ) -> tuple[RouteExecutionMeta, AsyncIterator[str]]:
         """Negotiate first streaming token pre-HTTP-200 and return recovery SSE stream."""
+        self._router.check_manual_model_compatibility(
+            user_keys=user_keys,
+            model=model,
+            agent_mode=agent_mode,
+            extra_required_capabilities=extra_required_capabilities,
+            allow_paid_escalation=allow_paid_escalation,
+            privacy_shield=privacy_shield,
+        )
         estimated_tokens = max(1, sum(len(m.content) for m in messages) // 4)
         candidates = await self._router.select_candidates(
             user_id=user_id,
@@ -671,6 +728,11 @@ class ChatGatewayExecutor:
             failover_count=len(failover_events),
             recovered_midstream=False,
             failover_events=tuple(failover_events),
+            provider_terms=self._provider_terms_for(active_candidate.provider_id),
+            delegation=delegation,
+            thread_id=thread_id,
+            user_message_id=user_message_id,
+            assistant_message_id=assistant_message_id,
         )
 
         async def _sse_generator() -> AsyncIterator[str]:
@@ -709,6 +771,8 @@ class ChatGatewayExecutor:
                             mark_invalid=False,
                             request_id=request_id,
                         )
+                        if on_stream_complete is not None:
+                            await on_stream_complete("".join(emitted_parts), initial_meta)
                         yield _build_sse_data_frame(
                             completion_id=completion_id,
                             created=created_ts,
@@ -784,6 +848,11 @@ class ChatGatewayExecutor:
                         failover_count=len(failover_events),
                         recovered_midstream=True,
                         failover_events=tuple(failover_events),
+                        provider_terms=self._provider_terms_for(next_candidate.provider_id),
+                        delegation=delegation,
+                        thread_id=thread_id,
+                        user_message_id=user_message_id,
+                        assistant_message_id=assistant_message_id,
                     )
                     rec_iter = adapter.stream(rec_req, api_key=rec_secret, request_id=request_id)
                     async for chunk in rec_iter:
@@ -819,6 +888,8 @@ class ChatGatewayExecutor:
                         mark_invalid=False,
                         request_id=request_id,
                     )
+                    if on_stream_complete is not None:
+                        await on_stream_complete("".join(emitted_parts), rec_meta)
                     yield _build_sse_data_frame(
                         completion_id=completion_id,
                         created=created_ts,
@@ -849,9 +920,35 @@ class ChatGatewayExecutor:
                     if rec_secret is not None:
                         rec_secret.clear()
 
+            last_err_code = (
+                failover_events[-1].reason.upper() if failover_events else "STREAM_INTERRUPTED"
+            )
+            interrupted_meta = RouteExecutionMeta(
+                provider_id=active_candidate.provider_id,
+                model_id=active_candidate.model_id,
+                tier=active_candidate.tier,
+                agent_mode=agent_mode,
+                failover_count=len(failover_events),
+                recovered_midstream=False,
+                failover_events=tuple(failover_events),
+                provider_terms=self._provider_terms_for(active_candidate.provider_id),
+                delegation=delegation,
+                thread_id=thread_id,
+                user_message_id=user_message_id,
+                assistant_message_id=assistant_message_id,
+            )
+            if on_stream_interrupted is not None:
+                await on_stream_interrupted(
+                    "".join(emitted_parts),
+                    last_err_code,
+                    interrupted_meta,
+                )
+
             err_payload = {
                 "error": {
                     "code": "STREAM_INTERRUPTED",
+                    "provider_error_code": last_err_code,
+                    "assistant_message_id": assistant_message_id,
                     "message": (
                         "Upstream stream interrupted and failover candidates were exhausted."
                     ),

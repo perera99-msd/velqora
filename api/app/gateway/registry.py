@@ -111,3 +111,33 @@ def build_provider_host_allowlist(
 
     frozen = {pid: frozenset(hosts) for pid, hosts in per_provider.items()}
     return frozen, frozenset(blocked)
+
+
+def build_provider_terms(
+    privacy_and_terms: dict[str, Any],
+    rate_limits: dict[str, Any],
+) -> dict[str, Any]:
+    """Normalize provider-term badges from registry/models.json for API and UI exposure."""
+    trains = bool(privacy_and_terms.get("trains_on_free_data", False))
+    zero_training = bool(privacy_and_terms.get("zero_training_eligible", False))
+    commercial_raw = str(privacy_and_terms.get("commercial_use", "upstream_varies"))
+    ui_badge = str(privacy_and_terms.get("ui_badge", ""))
+    quota_note = str(rate_limits.get("quota_summary", "") or ui_badge)
+
+    if zero_training and not trains:
+        training_policy = "zero_training"
+    elif trains:
+        training_policy = "trains_on_free_data"
+    else:
+        training_policy = "upstream_varies"
+
+    commercial_ok = commercial_raw in {"commercial_ok", "paid_terms"}
+    prototyping_only = commercial_raw in {"prototyping_only", "non_commercial_only"}
+
+    return {
+        "training_policy": training_policy,
+        "commercial_ok": commercial_ok,
+        "prototyping_only": prototyping_only,
+        "quota_note": quota_note,
+        "ui_badge": ui_badge,
+    }
