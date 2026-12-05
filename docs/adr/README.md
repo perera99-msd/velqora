@@ -8,3 +8,4 @@
 | [ADR-003](ADR-003-kms-and-envelope-encryption.md) | Cloud KMS Selection & Zero-Trust Envelope Encryption Spec | Track 1 | `Accepted (Superseded in Vendor Choice by ADR-003-kms-vendor)` |
 | [ADR-003-kms-vendor](ADR-003-kms-vendor.md) | AWS KMS Root Key Selection & Local KMS Architecture | Track 1 | `Accepted — Sprint 1 Part B` |
 | [ADR-004](ADR-004-vector-store-and-rls.md) | Vector Store (`pgvector`), Tenant Isolation & Postgres RLS Roles | Track 1 + Track 2 | `Accepted` |
+| [ADR-004-auto-routing](ADR-004-auto-routing-and-failover.md) | Auto-Router, Redis Circuit Breakers & Mid-Stream Failover | Track 2 + Track 1 | `Accepted — Sprint 2 Part B` |

@@ -5,6 +5,22 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 2 (Part C)
+
+### Added
+- **Streaming Chat Workspace & 8-Agent Selector (`web/src/features/chat/` & `/workspace`):** Replaced the Sprint 1 unlocked workspace placeholder in `web/src/features/onboarding/workspace-gate.tsx` with the responsive `ChatWorkspace` (`chat-workspace.tsx`, `agent-modes.ts`, `markdown-renderer.tsx`), adding mobile drawer + desktop sidebar navigation across VELQORA's 8 specialized agent modes, Auto Mode vs explicit `GET /v1/models` manual model selector (indicating configured key readiness with `/onboarding` shortcuts), Privacy Shield toggle, and markdown code block rendering with Copy buttons.
+- **SSE Stream Parser & Failover Telemetry UI (`web/src/lib/api/sse-stream.ts` & `client.ts`):** Implemented chunked `ReadableStream` SSE parsing (`parseSseStream`) with `AbortController` stop/retry controls, smooth manual-scroll-respecting auto-scroll, non-sensitive `velqora.meta` routing/failover pills (e.g., *"Switched to Groq after Google AI Studio rate limit"*), structured `429` countdown/retry and `401`/`403` recovery banners, and hyphenated/underscored provider ID normalization in `web/src/lib/providers/config.ts`.
+- **Workspace Vitest, `axe` & Playwright E2E Tests (`web/tests/`):** Added unit/component/SSE parser tests (`chat-workspace.test.tsx`), light/dark WCAG 2.1 AA `axe-core` checks (`accessibility-axe.test.tsx`), and Playwright E2E verification (`chat-workspace.spec.ts`) covering Auto Mode streaming, simulated `429` failover pills, zero external provider network calls, and zero secret leaks in DOM/storage.
+
+## [Unreleased] - Sprint 2 (Part B)
+
+### Added
+- **Architecture Decision Record (`docs/adr/ADR-004-auto-routing-and-failover.md`):** Specified 8 specialized agent modes, 4-stage Auto-Router scoring/eligibility rules, Redis cooldown and circuit-breaker state machine, bounded failover budget, mid-stream continuation deduplication, 2-of-3 Tier 1 workspace gate, and Zone 4 `use` audit boundaries.
+- **Zone 4 Key Broker `record-use` Audit Endpoint (`key-broker/` & `BrokerClient`):** Added `use` service-token scope and `POST /internal/v1/keys/record-use` writing immutable `event='use'` audit rows and marking `vault.key_metadata.status = 'invalid'` on upstream `401`/`403` authentication rejections.
+- **Auto-Router & Redis Circuit Breakers (`api/app/gateway/router.py`):** Implemented `AutoRouter` across 8 agent modes and Tiers 1–4 with `privacy_shield`, `allow_paid_escalation`, and `ProviderHealthTracker` (`RedisProviderHealthTracker` + `InMemoryProviderHealthTracker`), plus `evaluate_tier1_workspace_gate`.
+- **Bounded Failover Executor & Mid-Stream Recovery (`api/app/gateway/executor.py`):** Implemented `ChatGatewayExecutor` (max 3 distinct provider/key attempts), pre-token failover on `429`/`401`/`5xx`/timeout with `velqora.meta` telemetry, and post-token continuation recovery with `StreamContinuationDeduplicator`.
+- **Streaming & Non-Streaming Chat Gateway (`POST /v1/chat/completions`):** Added OpenAPI-synced `api/app/routes/chat.py` enforcing MFA-verified session + browser CSRF/Origin (while keeping cookie-less `Bearer vq_` Virtual Gateway calls exempt), per-user/IP chat rate limits (`429` + `Retry-After`), 2-of-3 Tier 1 workspace gate (`403 onboarding_incomplete`), `mock-continuation-overlap` scenario, and comprehensive unit/failover/sentinel-leak test suites.
+
 ## [Unreleased] - Sprint 2 (Part A)
 
 ### Added

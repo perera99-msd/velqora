@@ -14,8 +14,8 @@ from .redaction import redact_string
 
 STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-# Token-authenticated Virtual Gateway routes (Sprint 6) exempt from browser cookie CSRF
-CSRF_EXEMPT_PREFIXES = ("/v1/chat/completions", "/v1/virtual/")
+# Unconditionally CSRF-exempt Virtual Developer Gateway prefixes (Sprint 6)
+CSRF_EXEMPT_PREFIXES = ("/v1/virtual/",)
 
 # Public pre-auth entrypoints that still require Origin/Referer validation,
 # but do not require a pre-existing session CSRF cookie when unauthenticated
@@ -57,7 +57,14 @@ class SecurityHeadersAndCsrfMiddleware(BaseHTTPMiddleware):
         cfg = getattr(request.app.state, "cfg", None)
         if cfg is not None and request.method in STATE_CHANGING_METHODS:
             path = request.url.path
-            if not path.startswith(CSRF_EXEMPT_PREFIXES):
+            has_session_cookie = bool(request.cookies.get(cfg.session_cookie_name))
+            auth_header = request.headers.get("authorization", "")
+            is_virtual_gateway_call = (
+                path == "/v1/chat/completions"
+                and not has_session_cookie
+                and auth_header.startswith("Bearer vq_")
+            )
+            if not path.startswith(CSRF_EXEMPT_PREFIXES) and not is_virtual_gateway_call:
                 req_origin = _extract_request_origin(request)
                 if req_origin is None or req_origin not in cfg.allowed_origins:
                     return JSONResponse(
@@ -73,7 +80,6 @@ class SecurityHeadersAndCsrfMiddleware(BaseHTTPMiddleware):
                         },
                     )
 
-                has_session_cookie = bool(request.cookies.get(cfg.session_cookie_name))
                 if has_session_cookie or path not in PRE_AUTH_CSRF_PATHS:
                     cookie_csrf = request.cookies.get(cfg.csrf_cookie_name)
                     header_csrf = request.headers.get("x-csrf-token")

@@ -14,6 +14,7 @@ import {
 import { SecuritySettingsPanel } from "@/features/auth/security-settings";
 import { OnboardingWizard } from "@/features/onboarding/onboarding-wizard";
 import { WorkspaceGate } from "@/features/onboarding/workspace-gate";
+import { ChatWorkspace } from "@/features/chat/chat-workspace";
 
 const SAMPLE_KEYS: KeyMetadata[] = [
   {
@@ -102,6 +103,54 @@ describe.each<ThemeMode>(["light", "dark"])(
       );
       await assertNoAxeViolations(
         <WorkspaceGate skipInitialFetch initialKeys={SAMPLE_KEYS} />,
+        theme
+      );
+    });
+
+    it("ChatWorkspace (empty, streaming, failover pill, and 429 error) has zero axe violations", async () => {
+      await assertNoAxeViolations(
+        <ChatWorkspace keys={SAMPLE_KEYS} skipModelsFetch />,
+        theme
+      );
+
+      await assertNoAxeViolations(
+        <ChatWorkspace
+          keys={SAMPLE_KEYS}
+          skipModelsFetch
+          initialStreaming
+          initialMessages={[
+            { id: "m1", role: "user", content: "Explain BYOK routing" },
+            {
+              id: "m2",
+              role: "assistant",
+              isStreaming: false,
+              content: "Failover succeeded cleanly.\n\n```ts\nexport const ok = true;\n```",
+              meta: {
+                provider_id: "groq",
+                model_id: "openai/gpt-oss-120b",
+                tier: "tier_1",
+                agent_mode: "general",
+                failover_count: 1,
+                recovered_midstream: false,
+                failover_events: [
+                  {
+                    from_provider_id: "google-ai-studio",
+                    from_model_id: "gemini-3.8-flash",
+                    reason: "rate_limited",
+                    status_code: 429,
+                    retry_after_seconds: 60,
+                  },
+                ],
+              },
+            },
+          ]}
+          initialError={{
+            status: 429,
+            code: "ALL_PROVIDERS_RATE_LIMITED",
+            message: "All eligible provider keys are currently rate-limited.",
+            retryAfterSeconds: 30,
+          }}
+        />,
         theme
       );
     });

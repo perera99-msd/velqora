@@ -18,6 +18,9 @@ from ..core.rate_limit import AuthRateLimiter
 from ..core.turnstile import TurnstileVerifier
 from ..core.webauthn_service import WebAuthnService
 from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecord, UserRecord
+from ..gateway.executor import ChatGatewayExecutor
+from ..gateway.registry import ProviderMetadata
+from ..gateway.router import ProviderHealthTracker
 
 
 @dataclass(frozen=True)
@@ -76,6 +79,26 @@ def get_provider_tester(request: Request) -> ProviderTester:
 def get_key_test_rate_limiter(request: Request) -> AuthRateLimiter:
     limiter: AuthRateLimiter = request.app.state.key_test_rate_limiter
     return limiter
+
+
+def get_chat_rate_limiter(request: Request) -> AuthRateLimiter:
+    limiter: AuthRateLimiter = request.app.state.chat_rate_limiter
+    return limiter
+
+
+def get_provider_health_tracker(request: Request) -> ProviderHealthTracker:
+    tracker: ProviderHealthTracker = request.app.state.health_tracker
+    return tracker
+
+
+def get_chat_executor(request: Request) -> ChatGatewayExecutor:
+    executor: ChatGatewayExecutor = request.app.state.chat_executor
+    return executor
+
+
+def get_provider_catalog(request: Request) -> dict[str, ProviderMetadata]:
+    catalog: dict[str, ProviderMetadata] = request.app.state.provider_catalog
+    return catalog
 
 
 def set_session_cookies(

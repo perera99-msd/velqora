@@ -9,9 +9,9 @@
 
 | Surface | Mechanism | Required Headers |
 | :--- | :--- | :--- |
-| **Web Workspace (`/v1/auth/*`, `/v1/keys*`, `/v1/threads/*`, `/v1/studios/*`, `/v1/files/*`)** | `__Host-velqora_session` (`httpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) opaque server-side session | `Origin` / `Referer` + signed double-submit `X-CSRF-Token` (`__Host-velqora_csrf`) on state-changing requests |
+| **Web Workspace (`/v1/auth/*`, `/v1/keys*`, `/v1/chat/completions` [session], `/v1/threads/*`, `/v1/studios/*`, `/v1/files/*`)** | `__Host-velqora_session` (`httpOnly`, `Secure`, `SameSite=Lax`, `Path=/`) opaque server-side session | `Origin` / `Referer` + signed double-submit `X-CSRF-Token` (`__Host-velqora_csrf`) on state-changing requests |
 | **Vault Mutations (`POST /v1/keys`, `PUT /v1/keys/{id}`, `DELETE /v1/keys/{id}`, `DELETE /v1/keys`)** | Step-up re-authentication (password, passkey assertion, or TOTP; 5-min session-bound grant) | `X-CSRF-Token` + `X-Reauth-Token` |
-| **Virtual Developer Gateway (`/v1/chat/completions`)** | Scoped Hub Virtual API Key (CSRF-exempt) | `Authorization: Bearer vq_<scoped-token>` |
+| **Virtual Developer Gateway (`/v1/chat/completions` [bearer], `/v1/virtual/*`)** | Scoped Hub Virtual API Key (CSRF-exempt when cookie-less with `Bearer vq_`) | `Authorization: Bearer vq_<scoped-token>` |
 
 ---
 
@@ -72,6 +72,7 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 | `POST /internal/v1/keys/replace` | `replace` | Re-encrypts existing `key_id` with a fresh 96-bit nonce and updates masked metadata |
 | `POST /internal/v1/keys/unwrap-for-call` | `unwrap` | Verifies stored `provider_id` BEFORE decrypt, checks sliding-window decrypt rate, lazily re-wraps older DEKs, returns plaintext for one outbound HTTP call only |
 | `POST /internal/v1/keys/record-test` | `test` | Writes a `test` event to `vault.key_audit_log` (zero key material) and marks `vault.key_metadata.status = 'invalid'` when upstream returns `401`/`403` |
+| `POST /internal/v1/keys/record-use` | `use` | Writes a `use` event to `vault.key_audit_log` (zero key material) and marks `vault.key_metadata.status = 'invalid'` when chat failover encounters `401`/`403` |
 | `POST /internal/v1/keys/delete` | `delete` | Deletes `vault_keys` row, marks `key_metadata.status = 'deleted'`, writes immutable audit entry |
 | `POST /internal/v1/users/{user_id}/shred` | `shred` | Atomically destroys `wrapped_dek`, deletes all `vault_keys`, marks metadata `deleted`, logs `'shred'` |
 
@@ -88,13 +89,21 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 
 ## 8. Web OpenAPI Client Alignment (`web/src/lib/api/`)
 
-- `web/src/lib/api/types.ts` and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml`.
+- `web/src/lib/api/types.ts`, `web/src/lib/api/sse-stream.ts`, and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml` (`GET /v1/keys*`, `GET /v1/models`, and streaming `POST /v1/chat/completions` via `fetch` + `ReadableStream` + `AbortController`).
 - All state-changing browser calls attach `X-CSRF-Token` from memory / `__Host-velqora_csrf` cookie and use `credentials: "include"`.
 - Protected key mutations (`POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, `DELETE /v1/keys`) attach `X-Reauth-Token` and automatically invoke the global Step-Up Re-Auth Modal to retry once on `403`.
-- No browser request ever contacts third-party AI providers directly.
+- Assistant responses surface non-sensitive `velqora.meta` routing & failover notices via display names only (zero masked previews, fingerprints, or raw keys in chat telemetry), and zero browser requests ever contact third-party AI providers directly.
 
 ---
 
 ## 9. Model & Provider Catalog (`GET /v1/models`)
 
 - **Public & Authenticated Enrichment:** Returns the validated catalog from `registry/models.json` (`catalog_version`, `schema_version`, `providers`, `models` with tiers, capabilities, context limits, and privacy/terms badges). When called with a valid `__Host-velqora_session` cookie, enriches each provider/model with non-secret `user_has_key` (`boolean`) and `user_key_status` (`active | invalid | none`) read exclusively from `vault.key_metadata`.
+
+---
+
+## 10. Auto-Routed Chat Completions Gateway (`POST /v1/chat/completions`)
+
+- **Auth, CSRF & Rate Limits:** Enforces MFA-verified session (`Origin`/`Referer` + signed double-submit `X-CSRF-Token` for browser requests; cookie-less `Bearer vq_` Virtual Gateway requests bypass CSRF), plus per-user and per-IP Redis sliding-window rate limits (`429` + `Retry-After`).
+- **2-of-3 Tier 1 Workspace Gate:** Requires `>= 2` distinct active Mandatory Starter (Tier 1: `google-ai-studio`, `groq`, `openrouter-free`) keys before executing completions; returns `403` with `error.code == "onboarding_incomplete"` otherwise.
+- **Auto Mode & Streaming Failover:** Selects ranked candidates across VELQORA's 8 agent modes (`general`, `coding`, `deep_research`, `data_analyst`, `vision`, `image_studio`, `voice_studio`, `council`), respects `privacy_shield`, `allow_paid_escalation`, and Redis cooldown/circuit-breaker exclusions, executes bounded failover (max 3 attempts), emits non-sensitive `event: velqora.meta` (and `velqora_meta` JSON field + `X-Velqora-*` headers), records immutable Zone 4 `use` audit logs, and recovers mid-stream interruptions via continuation prompts with prefix-overlap deduplication before `data: [DONE]`.
