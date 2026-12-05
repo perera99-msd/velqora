@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 3 (Part C)
+
+### Added
+- **Separate-Origin Sandboxed Artifact Viewer (`web/src/app/artifact-viewer/` & `web/src/lib/artifacts/`):** Implemented Trust Zone 2 (`usercontent.<domain>` / `http://127.0.0.1:3001` local & CI) isolated runtime supporting zero-network HTML/CSS/JS, locally compiled React/JSX, and Light/Dark SVG Mermaid diagram previews inside an `ErrorBoundary`, communicating strictly over origin-validated `postMessage` (`velqora:artifact-ready`, `velqora:render-artifact`, `velqora:artifact-resized`, `velqora:artifact-error`).
+- **Hardened Trust Zone 2 CSP & Host Isolation (`web/src/middleware.ts`, `web/next.config.ts`, `web/src/lib/artifacts/security.ts`):** Enforced `connect-src 'none'`, `form-action 'none'`, `base-uri 'none'`, `object-src 'none'`, `frame-ancestors <NEXT_PUBLIC_APP_ORIGIN>`, `X-Content-Type-Options: nosniff`, and `Referrer-Policy: no-referrer` on `/artifact-viewer`, and returned `404` for all non-`/artifact-viewer` routes requested on the artifact host.
+- **Workspace Artifact Preview Drawer & Cross-Origin E2E (`ArtifactPreviewDrawer.tsx`, `artifact-sandbox.spec.ts`):** Wired the Coding Agent `"Preview Artifact"` trigger into a responsive drawer embedding `<iframe sandbox="allow-scripts" referrerPolicy="no-referrer">` (zero `allow-same-origin`), wired `NEXT_PUBLIC_APP_ORIGIN` / `NEXT_PUBLIC_ARTIFACT_ORIGIN` into `web/.env.example` and `infra/docker-compose.local.yml`, and added Vitest, light/dark `axe-core`, and two-origin Playwright E2E security tests proving malicious artifact scripts cannot read cookies, `localStorage`, parent DOM, or invoke outbound `fetch`.
+
 ## [Unreleased] - Sprint 3 (Part B)
 
 ### Added
