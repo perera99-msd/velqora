@@ -11,6 +11,7 @@
 
 import type {
   ApiErrorBody,
+  ChatCompletionRequest,
   DeleteKeyResponse,
   GenericMessageResponse,
   KeyListResponse,
@@ -18,6 +19,7 @@ import type {
   KeyTestResponse,
   LoginRequest,
   LoginResponse,
+  ModelCatalogResponse,
   PasskeyAuthenticateOptionsRequest,
   PasskeyAuthenticateVerifyRequest,
   PasskeyOptionsResponse,
@@ -39,6 +41,7 @@ import type {
   TotpVerifyResponse,
   VerifyEmailRequest,
 } from "./types";
+import { parseSseStream, type SseStreamCallbacks } from "./sse-stream";
 
 const STATE_CHANGING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
@@ -402,6 +405,110 @@ export class VelqoraApiClient {
     return this.request(`/v1/keys/${encodeURIComponent(keyId)}/test`, {
       method: "POST",
     });
+  }
+
+  // --- Model Catalog & Streaming Chat Gateway ---
+
+  listModels(): Promise<ModelCatalogResponse> {
+    return this.request("/v1/models", { method: "GET" });
+  }
+
+  async streamChatCompletion(
+    body: ChatCompletionRequest,
+    callbacks: SseStreamCallbacks,
+    options?: { signal?: AbortSignal }
+  ): Promise<void> {
+    const headers: Record<string, string> = {
+      Accept: "text/event-stream",
+      "Content-Type": "application/json",
+    };
+    const csrf = this.getCsrfToken();
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
+        method: "POST",
+        headers,
+        credentials: "include",
+        body: JSON.stringify({ ...body, stream: true }),
+        signal: options?.signal,
+      });
+    } catch (err) {
+      if (options?.signal?.aborted || (err instanceof Error && err.name === "AbortError")) {
+        return;
+      }
+      throw new ApiError({
+        status: 0,
+        code: "NETWORK_ERROR",
+        message: "Unable to reach the VELQORA gateway. Check your connection and retry.",
+      });
+    }
+
+    if (!response.ok) {
+      const retryHeader = response.headers.get("retry-after");
+      const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
+      let errBody: ApiErrorBody = {};
+      if ((response.headers.get("content-type") ?? "").includes("application/json")) {
+        try {
+          errBody = (await response.json()) as ApiErrorBody;
+        } catch {
+          errBody = {};
+        }
+      }
+      throw new ApiError({
+        status: response.status,
+        code: errBody.error?.code ?? `HTTP_${response.status}`,
+        message:
+          errBody.error?.message ??
+          errBody.detail ??
+          "Chat request could not be completed.",
+        retryAfter: Number.isNaN(retryAfter) ? null : retryAfter,
+      });
+    }
+
+    if (!response.body) {
+      callbacks.onDone?.();
+      return;
+    }
+
+    let metaReceived = false;
+    await parseSseStream(
+      response.body,
+      {
+        onMeta: (meta) => {
+          metaReceived = true;
+          callbacks.onMeta?.(meta);
+        },
+        onDelta: callbacks.onDelta,
+        onStreamError: callbacks.onStreamError,
+        onDone: () => {
+          if (!metaReceived) {
+            const headerProvider = response.headers.get("x-velqora-provider");
+            const headerModel = response.headers.get("x-velqora-model");
+            const headerFailovers = Number.parseInt(
+              response.headers.get("x-velqora-failover-count") ?? "0",
+              10
+            );
+            if (headerProvider && headerModel) {
+              callbacks.onMeta?.({
+                provider_id: headerProvider,
+                model_id: headerModel,
+                tier: "tier_1",
+                agent_mode: body.agent_mode ?? "general",
+                failover_count: Number.isNaN(headerFailovers) ? 0 : headerFailovers,
+                recovered_midstream: false,
+                failover_events: [],
+              });
+            }
+          }
+          callbacks.onDone?.();
+        },
+      },
+      options?.signal
+    );
   }
 }
 
