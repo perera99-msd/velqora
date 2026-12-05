@@ -45,10 +45,10 @@
 | `S2-02` | Track 2 | Tier 2 & Overflow adapters (Cloudflare, Z.ai, NVIDIA NIM, Kilo Code, OVHcloud) | `S2-01` | `In Progress` |
 | `S2-03` | Track 2 | Strict Key-to-Host runtime assertion + `egress-allowlist.json` enforcement | `S2-01` | `Done` |
 | `S2-04` | Track 2 | SSRF-hardened Custom OpenAI-compatible provider (HTTPS, IP blocklist, connect-time DNS pin, no redirects) | `S2-03` | `Planned` |
-| `S2-05` | Track 2 | Auto Mode 4-stage scorer + Privacy Shield filter | `S2-02` | `Planned` |
-| `S2-06` | Track 2 | Redis Circuit Breaker (`COOLING_DOWN`/`EXHAUSTED`/`INVALID`) + Pre-stream failover | `S2-05` | `Planned` |
-| `S2-07` | Track 2 | Mid-stream preservation (`status="interrupted"`) + `/continue` recovery + Strict Compatibility Guard | `S2-06` | `Planned` |
-| `S2-08` | Track 4 | Full unit & OpenAPI contract tests against `mock-server/` (`429`, `401`, `503`, slow TTFT, mid-stream) | `S2-07` | `Planned` |
+| `S2-05` | Track 2 | Auto Mode 4-stage scorer + Privacy Shield filter (`ADR-004`) | `S2-02` | `Done` |
+| `S2-06` | Track 2 | Redis Circuit Breaker (`COOLING_DOWN`/`CIRCUIT_OPEN`/`INVALID`) + Pre-stream failover | `S2-05` | `Done` |
+| `S2-07` | Track 2 | Mid-stream continuation recovery (zero token duplication) + `POST /v1/chat/completions` + 2-of-3 Tier 1 gate | `S2-06` | `Done` |
+| `S2-08` | Track 4 | Full unit, security & contract tests against `mock-server/` (`429`, `401`, `503`, slow TTFT, mid-stream, sentinel leak) | `S2-07` | `Done` |
 
 ---
 
