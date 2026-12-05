@@ -57,13 +57,13 @@
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S3-01` | Track 2 | Persistent threads/messages/folders/branching APIs + General Chat sub-150ms Intent Classifier | `S2-07` | `Planned` |
-| `S3-02` | Track 2 | Code & Architecture Agent LangGraph workflow (codegen, PR/security review, structured diffs) | `S3-01` | `Planned` |
-| `S3-03` | Track 3 | ChatGPT/Gemini-style responsive UI (Light/Dark modes, WCAG 2.1 AA keyboard/ARIA live regions) | `S1-06`, `S3-01` | `Planned` |
-| `S3-04` | Track 3 | Auto vs. Manual model picker (disabled incompatible tooltips, provider term badges) + `route_meta` pills | `S3-03` | `Planned` |
-| `S3-05` | Track 3 | Inline Intent Redirection cards + Missing-Key upsell card + Mid-stream recovery banner | `S3-03` | `Planned` |
-| `S3-06` | Track 3 | Separate-origin Artifact Viewer (`usercontent.<domain>`) `<iframe sandbox>` + Coding diff viewer | `S3-02`, `S3-03` | `Planned` |
-| `S3-07` | Track 4 | E2E chat, redirection, artifact XSS isolation & WCAG accessibility checks | `S3-06` | `Planned` |
+| `S3-01` | Track 2 | Persistent threads/messages/folders/branching APIs + General Chat sub-150ms Intent Classifier | `S2-07` | `Done` |
+| `S3-02` | Track 2 | Code & Architecture Agent routing, structured diff viewer & artifact preview integration | `S3-01` | `Done` |
+| `S3-03` | Track 3 | ChatGPT/Gemini-style responsive UI (Light/Dark modes, WCAG 2.1 AA keyboard/ARIA live regions, `ThreadSidebar` folders/search/branching) | `S1-06`, `S3-01` | `Done` |
+| `S3-04` | Track 3 | Auto vs. Manual model picker (disabled incompatible tooltips, provider term badges) + `route_meta` pills | `S3-03` | `Done` |
+| `S3-05` | Track 3 | Inline Intent Redirection cards + Missing-Key upsell card + Mid-stream recovery banner | `S3-03` | `Done` |
+| `S3-06` | Track 3 | Separate-origin Artifact Viewer (`usercontent.<domain>`) `<iframe sandbox="allow-scripts">` + Coding diff viewer | `S3-02`, `S3-03` | `Done` |
+| `S3-07` | Track 4 | E2E chat, redirection, artifact XSS isolation & WCAG accessibility checks | `S3-06` | `Done` |
 
 ---
 

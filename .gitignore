@@ -17,6 +17,7 @@ coverage.xml
 # Node / Next.js
 node_modules/
 .next/
+.next-artifact/
 out/
 dist/
 build/

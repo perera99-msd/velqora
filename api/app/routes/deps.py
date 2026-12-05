@@ -18,6 +18,7 @@ from ..core.rate_limit import AuthRateLimiter
 from ..core.turnstile import TurnstileVerifier
 from ..core.webauthn_service import WebAuthnService
 from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecord, UserRecord
+from ..db.chat_repository import ChatRepository
 from ..gateway.executor import ChatGatewayExecutor
 from ..gateway.registry import ProviderMetadata
 from ..gateway.router import ProviderHealthTracker
@@ -38,6 +39,11 @@ def get_cfg(request: Request) -> GatewaySettings:
 
 def get_repo(request: Request) -> AuthRepository:
     repo: AuthRepository = request.app.state.auth_repo
+    return repo
+
+
+def get_chat_repo(request: Request) -> ChatRepository:
+    repo: ChatRepository = request.app.state.chat_repo
     return repo
 
 

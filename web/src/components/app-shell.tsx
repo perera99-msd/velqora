@@ -20,6 +20,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [logoutStatus, setLogoutStatus] = React.useState("");
 
+  // Trust Zone 2: /artifact-viewer renders with zero main-app chrome or API client hooks
+  if (pathname?.startsWith("/artifact-viewer")) {
+    return (
+      <main id="main-content" className="min-h-screen">
+        {children}
+      </main>
+    );
+  }
+
   const handleLogout = async () => {
     try {
       await apiClient.logout();

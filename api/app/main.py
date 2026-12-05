@@ -26,7 +26,8 @@ from .core.webauthn_service import (
     RedisChallengeStore,
     WebAuthnService,
 )
-from .db.auth_repository import AuthRepository, PostgresAuthRepository
+from .db.auth_repository import AuthRepository, InMemoryAuthRepository, PostgresAuthRepository
+from .db.chat_repository import ChatRepository, InMemoryChatRepository, PostgresChatRepository
 from .gateway.egress import EgressGuard
 from .gateway.executor import ChatGatewayExecutor
 from .gateway.registry import get_provider_catalog_map
@@ -38,6 +39,7 @@ from .gateway.router import (
 )
 from .routes.auth import router as auth_router
 from .routes.chat import router as chat_router
+from .routes.conversations import router as conversations_router
 from .routes.health import router as health_router
 from .routes.keys import router as keys_router
 from .routes.models import router as models_router
@@ -49,6 +51,7 @@ def create_app(
     *,
     cfg: GatewaySettings | None = None,
     auth_repo: AuthRepository | None = None,
+    chat_repo: ChatRepository | None = None,
     turnstile: TurnstileVerifier | None = None,
     rate_limiter: AuthRateLimiter | None = None,
     email_provider: EmailProvider | None = None,
@@ -69,11 +72,20 @@ def create_app(
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         owned_redis: aioredis.Redis | None = None
         owned_repo: PostgresAuthRepository | None = None
+        owned_chat_repo: PostgresChatRepository | None = None
 
         active_repo = auth_repo
         if active_repo is None:
             owned_repo = PostgresAuthRepository(active_cfg.database_url)
             active_repo = owned_repo
+
+        active_chat_repo = chat_repo
+        if active_chat_repo is None:
+            if isinstance(active_repo, InMemoryAuthRepository):
+                active_chat_repo = InMemoryChatRepository()
+            else:
+                owned_chat_repo = PostgresChatRepository(active_cfg.database_url)
+                active_chat_repo = owned_chat_repo
 
         active_limiter = rate_limiter
         active_challenges = challenge_store
@@ -208,6 +220,7 @@ def create_app(
 
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
+        application.state.chat_repo = active_chat_repo
         application.state.rate_limiter = active_limiter
         application.state.key_test_rate_limiter = active_key_test_limiter
         application.state.chat_rate_limiter = active_chat_limiter
@@ -236,6 +249,8 @@ def create_app(
                 await owned_redis.aclose()
             if owned_repo is not None:
                 await owned_repo.close()
+            if owned_chat_repo is not None:
+                await owned_chat_repo.close()
 
     application = FastAPI(
         title="VELQORA Gateway API",
@@ -300,6 +315,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(keys_router)
     application.include_router(models_router)
+    application.include_router(conversations_router)
     application.include_router(chat_router)
     return application
 
