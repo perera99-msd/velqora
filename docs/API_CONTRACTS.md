@@ -89,7 +89,7 @@ Never exposed publicly (`vault_net` only). Every request from `api/` carries `Au
 
 ## 8. Web OpenAPI Client Alignment (`web/src/lib/api/`)
 
-- `web/src/lib/api/types.ts`, `web/src/lib/api/sse-stream.ts`, and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml` (`GET /v1/keys*`, `GET /v1/models`, and streaming `POST /v1/chat/completions` via `fetch` + `ReadableStream` + `AbortController`).
+- `web/src/lib/api/types.ts`, `web/src/lib/api/sse-stream.ts`, and `web/src/lib/api/client.ts` consume strictly the endpoints defined in `docs/openapi/v1.yaml` (`GET /v1/keys*`, `GET /v1/models`, `GET/POST/PATCH/DELETE /v1/folders`, `GET/POST/PATCH/DELETE /v1/threads`, `POST /v1/threads/{thread_id}/messages/{message_id}/branch`, and streaming `POST /v1/chat/completions` via `fetch` + `ReadableStream` + `AbortController`).
 - All state-changing browser calls attach `X-CSRF-Token` from memory / `__Host-velqora_csrf` cookie and use `credentials: "include"`.
 - Protected key mutations (`POST /v1/keys`, `PUT /v1/keys/{key_id}`, `DELETE /v1/keys/{key_id}`, `DELETE /v1/keys`) attach `X-Reauth-Token` and automatically invoke the global Step-Up Re-Auth Modal to retry once on `403`.
 - Assistant responses surface non-sensitive `velqora.meta` routing & failover notices via display names only (zero masked previews, fingerprints, or raw keys in chat telemetry), and zero browser requests ever contact third-party AI providers directly.

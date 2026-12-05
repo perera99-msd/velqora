@@ -6,11 +6,18 @@
 import type { VelqoraRouteMeta } from "./types";
 import { getProviderDisplayName } from "@/lib/providers/config";
 
+export interface SseStreamErrorPayload {
+  code: string;
+  message: string;
+  provider_error_code?: string | null;
+  assistant_message_id?: string | null;
+}
+
 export interface SseStreamCallbacks {
   onMeta?: (meta: VelqoraRouteMeta) => void;
   onDelta?: (delta: string) => void;
   onDone?: () => void;
-  onStreamError?: (error: { code: string; message: string }) => void;
+  onStreamError?: (error: SseStreamErrorPayload) => void;
 }
 
 interface ParsedSseChunkFrame {
@@ -60,12 +67,23 @@ function processSseBlock(block: string, callbacks: SseStreamCallbacks): boolean 
   }
 
   if (eventName === "velqora.error" && parsed && typeof parsed === "object") {
-    const errObj = (parsed as { error?: { code?: string; message?: string } }).error;
+    const errObj = (
+      parsed as {
+        error?: {
+          code?: string;
+          message?: string;
+          provider_error_code?: string | null;
+          assistant_message_id?: string | null;
+        };
+      }
+    ).error;
     callbacks.onStreamError?.({
       code: errObj?.code ?? "STREAM_INTERRUPTED",
       message:
         errObj?.message ??
         "Stream interrupted unexpectedly. Retry to continue cleanly.",
+      provider_error_code: errObj?.provider_error_code ?? null,
+      assistant_message_id: errObj?.assistant_message_id ?? null,
     });
     return false;
   }

@@ -12,6 +12,17 @@
 import type {
   ApiErrorBody,
   ChatCompletionRequest,
+  ChatFolder,
+  ChatFolderCreateRequest,
+  ChatFolderListResponse,
+  ChatFolderUpdateRequest,
+  ChatMessageBranchRequest,
+  ChatMessageRecord,
+  ChatThread,
+  ChatThreadCreateRequest,
+  ChatThreadDetailResponse,
+  ChatThreadListResponse,
+  ChatThreadUpdateRequest,
   DeleteKeyResponse,
   GenericMessageResponse,
   KeyListResponse,
@@ -50,6 +61,9 @@ export class ApiError extends Error {
   readonly code: string;
   readonly retryAfter: number | null;
   readonly reauthRequired: boolean;
+  readonly missingCapabilities: string[];
+  readonly compatibleModels: string[];
+  readonly autoModeAvailable: boolean;
 
   constructor(params: {
     status: number;
@@ -57,6 +71,9 @@ export class ApiError extends Error {
     message: string;
     retryAfter?: number | null;
     reauthRequired?: boolean;
+    missingCapabilities?: string[];
+    compatibleModels?: string[];
+    autoModeAvailable?: boolean;
   }) {
     super(params.message);
     this.name = "ApiError";
@@ -64,6 +81,9 @@ export class ApiError extends Error {
     this.code = params.code;
     this.retryAfter = params.retryAfter ?? null;
     this.reauthRequired = params.reauthRequired ?? false;
+    this.missingCapabilities = params.missingCapabilities ?? [];
+    this.compatibleModels = params.compatibleModels ?? [];
+    this.autoModeAvailable = params.autoModeAvailable ?? false;
   }
 }
 
@@ -219,6 +239,9 @@ export class VelqoraApiClient {
         message,
         retryAfter: Number.isNaN(retryAfter) ? null : retryAfter,
         reauthRequired: needsReauth,
+        missingCapabilities: errBody.error?.missing_capabilities ?? [],
+        compatibleModels: errBody.error?.compatible_models ?? [],
+        autoModeAvailable: errBody.error?.auto_mode_available ?? false,
       });
     }
 
@@ -407,6 +430,103 @@ export class VelqoraApiClient {
     });
   }
 
+  // --- Persistent Folders, Threads, Search & Branching ---
+
+  listFolders(): Promise<ChatFolderListResponse> {
+    return this.request("/v1/folders", { method: "GET" });
+  }
+
+  createFolder(body: ChatFolderCreateRequest): Promise<ChatFolder> {
+    return this.request("/v1/folders", { method: "POST", body });
+  }
+
+  updateFolder(
+    folderId: string,
+    body: ChatFolderUpdateRequest
+  ): Promise<ChatFolder> {
+    return this.request(`/v1/folders/${encodeURIComponent(folderId)}`, {
+      method: "PATCH",
+      body,
+    });
+  }
+
+  deleteFolder(
+    folderId: string
+  ): Promise<{ folder_id: string; deleted: boolean }> {
+    return this.request(`/v1/folders/${encodeURIComponent(folderId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  listThreads(params?: {
+    folder_id?: string | null;
+    q?: string;
+    include_archived?: boolean;
+    limit?: number;
+    offset?: number;
+  }): Promise<ChatThreadListResponse> {
+    const qs = new URLSearchParams();
+    if (params?.folder_id) {
+      qs.set("folder_id", params.folder_id);
+    }
+    if (params?.q && params.q.trim()) {
+      qs.set("q", params.q.trim());
+    }
+    if (params?.include_archived !== undefined) {
+      qs.set("include_archived", String(params.include_archived));
+    }
+    if (params?.limit !== undefined) {
+      qs.set("limit", String(params.limit));
+    }
+    if (params?.offset !== undefined) {
+      qs.set("offset", String(params.offset));
+    }
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return this.request(`/v1/threads${suffix}`, { method: "GET" });
+  }
+
+  createThread(body: ChatThreadCreateRequest = {}): Promise<ChatThread> {
+    return this.request("/v1/threads", { method: "POST", body });
+  }
+
+  getThread(threadId: string): Promise<ChatThreadDetailResponse> {
+    return this.request(`/v1/threads/${encodeURIComponent(threadId)}`, {
+      method: "GET",
+    });
+  }
+
+  updateThread(
+    threadId: string,
+    body: ChatThreadUpdateRequest
+  ): Promise<ChatThread> {
+    return this.request(`/v1/threads/${encodeURIComponent(threadId)}`, {
+      method: "PATCH",
+      body,
+    });
+  }
+
+  deleteThread(
+    threadId: string
+  ): Promise<{ thread_id: string; deleted: boolean }> {
+    return this.request(`/v1/threads/${encodeURIComponent(threadId)}`, {
+      method: "DELETE",
+    });
+  }
+
+  branchMessage(
+    threadId: string,
+    messageId: string,
+    body: ChatMessageBranchRequest
+  ): Promise<ChatMessageRecord> {
+    return this.request(
+      `/v1/threads/${encodeURIComponent(threadId)}/messages/${encodeURIComponent(messageId)}/branch`,
+      {
+        method: "POST",
+        body,
+      }
+    );
+  }
+
   // --- Model Catalog & Streaming Chat Gateway ---
 
   listModels(): Promise<ModelCatalogResponse> {
@@ -466,6 +586,9 @@ export class VelqoraApiClient {
           errBody.detail ??
           "Chat request could not be completed.",
         retryAfter: Number.isNaN(retryAfter) ? null : retryAfter,
+        missingCapabilities: errBody.error?.missing_capabilities ?? [],
+        compatibleModels: errBody.error?.compatible_models ?? [],
+        autoModeAvailable: errBody.error?.auto_mode_available ?? false,
       });
     }
 
