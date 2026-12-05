@@ -1,7 +1,11 @@
 import { NextResponse, type NextRequest } from "next/server";
+import {
+  buildArtifactSecurityHeaders,
+  getAppOrigin,
+  getArtifactOrigin,
+  isArtifactHostRequest,
+} from "@/lib/artifacts/security";
 
-const artifactOrigin =
-  process.env.NEXT_PUBLIC_ARTIFACT_ORIGIN ?? "https://usercontent.velqora.invalid";
 const apiBaseUrl =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
 
@@ -12,6 +16,7 @@ function buildNonce(): string {
 
 export function buildCspHeader(nonce: string): string {
   const isDev = process.env.NODE_ENV === "development";
+  const artifactOrigin = getArtifactOrigin();
   const scriptSrc = [
     "'self'",
     `'nonce-${nonce}'`,
@@ -36,6 +41,45 @@ export function buildCspHeader(nonce: string): string {
 }
 
 export function middleware(request: NextRequest) {
+  const appOrigin = getAppOrigin();
+  const artifactOrigin = getArtifactOrigin();
+  const pathname = request.nextUrl.pathname;
+  const isArtifactPath =
+    pathname === "/artifact-viewer" ||
+    pathname.startsWith("/artifact-viewer/");
+  const isArtifactHost = isArtifactHostRequest(
+    request.headers.get("host"),
+    artifactOrigin,
+    appOrigin
+  );
+
+  // Trust Zone 2 isolation: prevent the separate artifact origin from serving main app routes
+  if (isArtifactHost && !isArtifactPath) {
+    return new NextResponse("Not Found", {
+      status: 404,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+      },
+    });
+  }
+
+  // Trust Zone 2 hardened headers for /artifact-viewer (connect-src 'none', frame-ancestors <appOrigin>)
+  if (isArtifactPath) {
+    const artifactHeaders = buildArtifactSecurityHeaders({
+      appOrigin,
+      artifactOrigin,
+    });
+    const response = NextResponse.next();
+    for (const [key, value] of Object.entries(artifactHeaders)) {
+      response.headers.set(key, value);
+    }
+    response.headers.delete("X-Frame-Options");
+    return response;
+  }
+
+  // Trust Zone 1 main web app headers
   const nonce = buildNonce();
   const csp = buildCspHeader(nonce);
 
