@@ -6,6 +6,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 import redis.asyncio as aioredis
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
@@ -26,7 +27,17 @@ from .core.webauthn_service import (
     WebAuthnService,
 )
 from .db.auth_repository import AuthRepository, PostgresAuthRepository
+from .gateway.egress import EgressGuard
+from .gateway.executor import ChatGatewayExecutor
+from .gateway.registry import get_provider_catalog_map
+from .gateway.router import (
+    AutoRouter,
+    InMemoryProviderHealthTracker,
+    ProviderHealthTracker,
+    RedisProviderHealthTracker,
+)
 from .routes.auth import router as auth_router
+from .routes.chat import router as chat_router
 from .routes.health import router as health_router
 from .routes.keys import router as keys_router
 from .routes.models import router as models_router
@@ -46,6 +57,9 @@ def create_app(
     password_service: PasswordService | None = None,
     provider_tester: ProviderTester | None = None,
     key_test_rate_limiter: AuthRateLimiter | None = None,
+    chat_rate_limiter: AuthRateLimiter | None = None,
+    health_tracker: ProviderHealthTracker | None = None,
+    provider_transport: httpx.AsyncBaseTransport | None = None,
 ) -> FastAPI:
     """Construct Zone 3 Core Gateway app with optional test dependency overrides."""
     active_cfg = cfg or settings
@@ -64,15 +78,39 @@ def create_app(
         active_limiter = rate_limiter
         active_challenges = challenge_store
         active_key_test_limiter = key_test_rate_limiter
-        if active_key_test_limiter is None and isinstance(active_limiter, InMemoryAuthRateLimiter):
-            active_key_test_limiter = InMemoryAuthRateLimiter(
-                window_seconds=active_cfg.key_test_rate_limit_window_seconds,
-                ip_max=active_cfg.key_test_rate_limit_ip_max,
-                account_max=active_cfg.key_test_rate_limit_user_max,
-                lockout_threshold=9999,
-                lockout_base_seconds=1,
-            )
-        if active_limiter is None or active_challenges is None or active_key_test_limiter is None:
+        active_chat_limiter = chat_rate_limiter
+        active_health_tracker = health_tracker
+        if isinstance(active_limiter, InMemoryAuthRateLimiter):
+            if active_key_test_limiter is None:
+                active_key_test_limiter = InMemoryAuthRateLimiter(
+                    window_seconds=active_cfg.key_test_rate_limit_window_seconds,
+                    ip_max=active_cfg.key_test_rate_limit_ip_max,
+                    account_max=active_cfg.key_test_rate_limit_user_max,
+                    lockout_threshold=9999,
+                    lockout_base_seconds=1,
+                )
+            if active_chat_limiter is None:
+                active_chat_limiter = InMemoryAuthRateLimiter(
+                    window_seconds=active_cfg.chat_rate_limit_window_seconds,
+                    ip_max=active_cfg.chat_rate_limit_ip_max,
+                    account_max=active_cfg.chat_rate_limit_user_max,
+                    lockout_threshold=9999,
+                    lockout_base_seconds=1,
+                )
+            if active_health_tracker is None:
+                active_health_tracker = InMemoryProviderHealthTracker(
+                    default_cooldown_seconds=active_cfg.circuit_breaker_default_cooldown_seconds,
+                    failure_threshold=active_cfg.circuit_breaker_failure_threshold,
+                    failure_window_seconds=active_cfg.circuit_breaker_failure_window_seconds,
+                    circuit_open_seconds=active_cfg.circuit_breaker_open_seconds,
+                )
+        if (
+            active_limiter is None
+            or active_challenges is None
+            or active_key_test_limiter is None
+            or active_chat_limiter is None
+            or active_health_tracker is None
+        ):
             owned_redis = aioredis.from_url(active_cfg.redis_url, decode_responses=True)
             if active_limiter is None:
                 active_limiter = RedisAuthRateLimiter(
@@ -93,6 +131,23 @@ def create_app(
                     account_max=active_cfg.key_test_rate_limit_user_max,
                     lockout_threshold=9999,
                     lockout_base_seconds=1,
+                )
+            if active_chat_limiter is None:
+                active_chat_limiter = RedisAuthRateLimiter(
+                    owned_redis,
+                    window_seconds=active_cfg.chat_rate_limit_window_seconds,
+                    ip_max=active_cfg.chat_rate_limit_ip_max,
+                    account_max=active_cfg.chat_rate_limit_user_max,
+                    lockout_threshold=9999,
+                    lockout_base_seconds=1,
+                )
+            if active_health_tracker is None:
+                active_health_tracker = RedisProviderHealthTracker(
+                    owned_redis,
+                    default_cooldown_seconds=active_cfg.circuit_breaker_default_cooldown_seconds,
+                    failure_threshold=active_cfg.circuit_breaker_failure_threshold,
+                    failure_window_seconds=active_cfg.circuit_breaker_failure_window_seconds,
+                    circuit_open_seconds=active_cfg.circuit_breaker_open_seconds,
                 )
 
         active_turnstile = turnstile
@@ -127,10 +182,38 @@ def create_app(
             timeout_seconds=active_cfg.key_test_timeout_seconds,
         )
 
+        provider_catalog = get_provider_catalog_map(active_cfg.registry_dir)
+        egress_guard = EgressGuard(
+            app_env=active_cfg.app_env,
+            registry_dir=active_cfg.registry_dir,
+            mock_provider_url=active_cfg.mock_provider_url,
+            connect_timeout=active_cfg.egress_connect_timeout_seconds,
+            read_timeout=active_cfg.egress_read_timeout_seconds,
+            total_timeout=active_cfg.egress_total_timeout_seconds,
+        )
+        auto_router = AutoRouter(
+            catalog=provider_catalog,
+            health_tracker=active_health_tracker,
+        )
+        chat_executor = ChatGatewayExecutor(
+            cfg=active_cfg,
+            catalog=provider_catalog,
+            router=auto_router,
+            health_tracker=active_health_tracker,
+            broker=active_broker,
+            egress=egress_guard,
+            provider_transport=provider_transport,
+            max_attempts=active_cfg.chat_max_failover_attempts,
+        )
+
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
         application.state.rate_limiter = active_limiter
         application.state.key_test_rate_limiter = active_key_test_limiter
+        application.state.chat_rate_limiter = active_chat_limiter
+        application.state.health_tracker = active_health_tracker
+        application.state.provider_catalog = provider_catalog
+        application.state.chat_executor = chat_executor
         application.state.turnstile = active_turnstile
         application.state.email_provider = active_email
         application.state.broker_client = active_broker
@@ -217,6 +300,7 @@ def create_app(
     application.include_router(auth_router)
     application.include_router(keys_router)
     application.include_router(models_router)
+    application.include_router(chat_router)
     return application
 
 

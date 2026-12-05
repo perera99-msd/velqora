@@ -35,6 +35,15 @@ class GatewaySettings(BaseSettings):
     key_test_rate_limit_user_max: int = 5
     key_test_rate_limit_ip_max: int = 10
 
+    chat_rate_limit_window_seconds: int = 60
+    chat_rate_limit_user_max: int = 30
+    chat_rate_limit_ip_max: int = 60
+    chat_max_failover_attempts: int = 3
+    circuit_breaker_default_cooldown_seconds: int = 60
+    circuit_breaker_failure_threshold: int = 3
+    circuit_breaker_failure_window_seconds: int = 120
+    circuit_breaker_open_seconds: int = 60
+
     session_cookie_name: str = "__Host-velqora_session"
     csrf_cookie_name: str = "__Host-velqora_csrf"
     session_idle_timeout_seconds: int = 43200

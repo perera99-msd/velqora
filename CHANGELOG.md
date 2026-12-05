@@ -5,6 +5,15 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 2 (Part B)
+
+### Added
+- **Architecture Decision Record (`docs/adr/ADR-004-auto-routing-and-failover.md`):** Specified 8 specialized agent modes, 4-stage Auto-Router scoring/eligibility rules, Redis cooldown and circuit-breaker state machine, bounded failover budget, mid-stream continuation deduplication, 2-of-3 Tier 1 workspace gate, and Zone 4 `use` audit boundaries.
+- **Zone 4 Key Broker `record-use` Audit Endpoint (`key-broker/` & `BrokerClient`):** Added `use` service-token scope and `POST /internal/v1/keys/record-use` writing immutable `event='use'` audit rows and marking `vault.key_metadata.status = 'invalid'` on upstream `401`/`403` authentication rejections.
+- **Auto-Router & Redis Circuit Breakers (`api/app/gateway/router.py`):** Implemented `AutoRouter` across 8 agent modes and Tiers 1–4 with `privacy_shield`, `allow_paid_escalation`, and `ProviderHealthTracker` (`RedisProviderHealthTracker` + `InMemoryProviderHealthTracker`), plus `evaluate_tier1_workspace_gate`.
+- **Bounded Failover Executor & Mid-Stream Recovery (`api/app/gateway/executor.py`):** Implemented `ChatGatewayExecutor` (max 3 distinct provider/key attempts), pre-token failover on `429`/`401`/`5xx`/timeout with `velqora.meta` telemetry, and post-token continuation recovery with `StreamContinuationDeduplicator`.
+- **Streaming & Non-Streaming Chat Gateway (`POST /v1/chat/completions`):** Added OpenAPI-synced `api/app/routes/chat.py` enforcing MFA-verified session + browser CSRF/Origin (while keeping cookie-less `Bearer vq_` Virtual Gateway calls exempt), per-user/IP chat rate limits (`429` + `Retry-After`), 2-of-3 Tier 1 workspace gate (`403 onboarding_incomplete`), `mock-continuation-overlap` scenario, and comprehensive unit/failover/sentinel-leak test suites.
+
 ## [Unreleased] - Sprint 2 (Part A)
 
 ### Added
