@@ -77,6 +77,17 @@ class GatewaySettings(BaseSettings):
     mailpit_port: int = 1025
     email_from: str = "security@velqora.invalid"
 
+    # Private Cloudflare R2 storage & ClamAV quarantine scanning (Sprint 4)
+    r2_mode: Literal["memory", "s3"] = "memory"
+    r2_endpoint_url: str = ""
+    r2_bucket_name: str = "velqora-private-local"
+    r2_access_key_id: str = ""
+    r2_secret_access_key: str = ""
+    media_default_ttl_days: int = 30
+    clamav_mode: Literal["mock", "tcp"] = "mock"
+    clamav_host: str = "clamav"
+    clamav_port: int = 3310
+
     @property
     def allowed_origins(self) -> set[str]:
         return {o.strip().rstrip("/") for o in self.allowed_origins_csv.split(",") if o.strip()}

@@ -28,6 +28,7 @@ from .core.webauthn_service import (
 )
 from .db.auth_repository import AuthRepository, InMemoryAuthRepository, PostgresAuthRepository
 from .db.chat_repository import ChatRepository, InMemoryChatRepository, PostgresChatRepository
+from .db.media_repository import InMemoryMediaRepository, MediaRepository, PostgresMediaRepository
 from .gateway.egress import EgressGuard
 from .gateway.executor import ChatGatewayExecutor
 from .gateway.registry import get_provider_catalog_map
@@ -42,7 +43,10 @@ from .routes.chat import router as chat_router
 from .routes.conversations import router as conversations_router
 from .routes.health import router as health_router
 from .routes.keys import router as keys_router
+from .routes.media import router as media_router
 from .routes.models import router as models_router
+from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
+from .workers.clamav_scanner import InMemoryScanQueue, RedisScanQueue, ScanQueue
 
 logger = logging.getLogger("velqora.api")
 
@@ -52,6 +56,9 @@ def create_app(
     cfg: GatewaySettings | None = None,
     auth_repo: AuthRepository | None = None,
     chat_repo: ChatRepository | None = None,
+    media_repo: MediaRepository | None = None,
+    r2_storage: R2StorageClient | None = None,
+    scan_queue: ScanQueue | None = None,
     turnstile: TurnstileVerifier | None = None,
     rate_limiter: AuthRateLimiter | None = None,
     email_provider: EmailProvider | None = None,
@@ -73,6 +80,7 @@ def create_app(
         owned_redis: aioredis.Redis | None = None
         owned_repo: PostgresAuthRepository | None = None
         owned_chat_repo: PostgresChatRepository | None = None
+        owned_media_repo: PostgresMediaRepository | None = None
 
         active_repo = auth_repo
         if active_repo is None:
@@ -86,6 +94,28 @@ def create_app(
             else:
                 owned_chat_repo = PostgresChatRepository(active_cfg.database_url)
                 active_chat_repo = owned_chat_repo
+
+        active_media_repo = media_repo
+        if active_media_repo is None:
+            if isinstance(active_repo, InMemoryAuthRepository):
+                active_media_repo = InMemoryMediaRepository()
+            else:
+                owned_media_repo = PostgresMediaRepository(active_cfg.database_url)
+                active_media_repo = owned_media_repo
+
+        active_r2 = r2_storage
+        if active_r2 is None:
+            if active_cfg.r2_mode == "s3" and active_cfg.r2_endpoint_url:
+                active_r2 = Boto3R2StorageClient(
+                    endpoint_url=active_cfg.r2_endpoint_url,
+                    bucket_name=active_cfg.r2_bucket_name,
+                    access_key_id=active_cfg.r2_access_key_id,
+                    secret_access_key=active_cfg.r2_secret_access_key,
+                )
+            else:
+                active_r2 = InMemoryR2StorageClient(bucket_name=active_cfg.r2_bucket_name)
+
+        active_scan_queue = scan_queue
 
         active_limiter = rate_limiter
         active_challenges = challenge_store
@@ -116,12 +146,15 @@ def create_app(
                     failure_window_seconds=active_cfg.circuit_breaker_failure_window_seconds,
                     circuit_open_seconds=active_cfg.circuit_breaker_open_seconds,
                 )
+            if active_scan_queue is None:
+                active_scan_queue = InMemoryScanQueue()
         if (
             active_limiter is None
             or active_challenges is None
             or active_key_test_limiter is None
             or active_chat_limiter is None
             or active_health_tracker is None
+            or active_scan_queue is None
         ):
             owned_redis = aioredis.from_url(active_cfg.redis_url, decode_responses=True)
             if active_limiter is None:
@@ -161,6 +194,8 @@ def create_app(
                     failure_window_seconds=active_cfg.circuit_breaker_failure_window_seconds,
                     circuit_open_seconds=active_cfg.circuit_breaker_open_seconds,
                 )
+            if active_scan_queue is None:
+                active_scan_queue = RedisScanQueue(owned_redis)
 
         active_turnstile = turnstile
         if active_turnstile is None:
@@ -221,6 +256,9 @@ def create_app(
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
         application.state.chat_repo = active_chat_repo
+        application.state.media_repo = active_media_repo
+        application.state.r2_storage = active_r2
+        application.state.scan_queue = active_scan_queue
         application.state.rate_limiter = active_limiter
         application.state.key_test_rate_limiter = active_key_test_limiter
         application.state.chat_rate_limiter = active_chat_limiter
@@ -251,6 +289,8 @@ def create_app(
                 await owned_repo.close()
             if owned_chat_repo is not None:
                 await owned_chat_repo.close()
+            if owned_media_repo is not None:
+                await owned_media_repo.close()
 
     application = FastAPI(
         title="VELQORA Gateway API",
@@ -316,6 +356,7 @@ def create_app(
     application.include_router(keys_router)
     application.include_router(models_router)
     application.include_router(conversations_router)
+    application.include_router(media_router)
     application.include_router(chat_router)
     return application
 

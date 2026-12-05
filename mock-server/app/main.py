@@ -1043,3 +1043,115 @@ async def mock_branch_message(
     }
     msgs.append(new_msg)
     return JSONResponse(status_code=201, content=new_msg)
+
+
+# ---------------------------------------------------------------------------
+# Sprint 4 Part A: Media Upload, Signed URL & Content Report contract stubs
+# ---------------------------------------------------------------------------
+_MOCK_MEDIA: dict[str, dict[str, Any]] = {}
+
+
+class MockMediaReportRequest(BaseModel):
+    reason: str = "unsafe_content"
+    notes: str | None = None
+    takedown_immediately: bool = True
+
+
+@app.post("/v1/media/upload", status_code=202)
+async def mock_media_upload() -> JSONResponse:
+    aid = str(uuid.uuid4())
+    now_iso = "2026-12-05T00:00:00Z"
+    rec = {
+        "asset_id": aid,
+        "thread_id": None,
+        "studio_type": "upload",
+        "direction": "uploaded",
+        "original_filename": "sample.png",
+        "mime_type": "image/png",
+        "byte_size": 64,
+        "sha256_hex": "0" * 64,
+        "scan_status": "clean",
+        "provider_id": None,
+        "model_id": None,
+        "prompt_summary": None,
+        "expires_at": None,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_MEDIA[aid] = rec
+    return JSONResponse(status_code=202, content=rec)
+
+
+@app.get("/v1/media/{asset_id}")
+async def mock_media_get(asset_id: str) -> JSONResponse:
+    rec = _MOCK_MEDIA.get(asset_id)
+    if rec is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Asset not found"}},
+        )
+    return JSONResponse(status_code=200, content=rec)
+
+
+@app.get("/v1/media/{asset_id}/download-url")
+async def mock_media_download_url(asset_id: str, expires_in: int = 300) -> JSONResponse:
+    rec = _MOCK_MEDIA.get(asset_id)
+    if rec is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Asset not found"}},
+        )
+    if rec["scan_status"] == "deleted":
+        return JSONResponse(
+            status_code=410,
+            content={"error": {"code": "ASSET_DELETED", "message": "Asset deleted"}},
+        )
+    clamped = max(30, min(expires_in, 900))
+    return JSONResponse(
+        status_code=200,
+        content={
+            "asset_id": asset_id,
+            "download_url": f"https://r2.velqora.invalid/users/mock/{asset_id}?X-Amz-Expires={clamped}",
+            "expires_in_seconds": clamped,
+            "expires_at": "2026-12-05T00:05:00Z",
+            "mime_type": rec["mime_type"],
+            "original_filename": rec["original_filename"],
+        },
+    )
+
+
+@app.delete("/v1/media/{asset_id}")
+async def mock_media_delete(asset_id: str) -> JSONResponse:
+    rec = _MOCK_MEDIA.get(asset_id)
+    if rec is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Asset not found"}},
+        )
+    rec["scan_status"] = "deleted"
+    return JSONResponse(status_code=200, content={"asset_id": asset_id, "deleted": True})
+
+
+@app.post("/v1/media/{asset_id}/report", status_code=201)
+async def mock_media_report(asset_id: str, body: MockMediaReportRequest) -> JSONResponse:
+    rec = _MOCK_MEDIA.get(asset_id)
+    if rec is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Asset not found"}},
+        )
+    if body.takedown_immediately:
+        rec["scan_status"] = "deleted"
+    return JSONResponse(
+        status_code=201,
+        content={
+            "report_id": str(uuid.uuid4()),
+            "asset_id": asset_id,
+            "reason": body.reason,
+            "notes": body.notes,
+            "status": "taken_down" if body.takedown_immediately else "open",
+            "taken_down": body.takedown_immediately,
+            "created_at": "2026-12-05T00:00:00Z",
+            "resolved_at": "2026-12-05T00:00:00Z" if body.takedown_immediately else None,
+        },
+    )
