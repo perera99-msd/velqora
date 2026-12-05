@@ -1,46 +1,105 @@
-const AGENTS = [
-  { id: "general_chat", name: "General Chat & Smart Orchestrator", tags: "text • vision_in" },
-  { id: "code_architect", name: "Code & Architecture Agent", tags: "text • coding" },
-  { id: "image_studio", name: "Image Studio Agent", tags: "image_gen" },
-  { id: "video_studio", name: "Video Studio Agent", tags: "video_gen • storyboard" },
-  { id: "data_analyst", name: "Data & Excel Analyst Agent", tags: "text • coding • tool_calling" },
-  { id: "deep_research_rag", name: "Deep Research & Document (RAG)", tags: "long_context • embeddings" },
-  { id: "voice_audio_studio", name: "Voice & Audio Studio Agent", tags: "stt • tts" },
-  { id: "council_consensus", name: "Council / Consensus Agent", tags: "parallel 3-model + Judge" },
-] as const;
+import Link from "next/link";
+import { ArrowRight, KeyRound, ShieldCheck } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 
 export default function HomePage() {
   return (
-    <main id="main-content" className="mx-auto max-w-5xl px-6 py-16">
-      <header className="mb-12">
-        <p className="text-xs font-semibold uppercase tracking-widest text-emerald-400">
-          Sprint 0 Workspace Scaffold
+    <div className="space-y-10">
+      <section className="space-y-4">
+        <p className="text-xs font-semibold uppercase tracking-widest text-emerald-700 dark:text-emerald-400">
+          Zero-Trust BYOK AI Hub
         </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
+        <h1 className="text-3xl font-bold tracking-tight text-zinc-950 dark:text-zinc-50 sm:text-4xl">
           VELQORA — One Universe. Infinite Intelligence.
         </h1>
-        <p className="mt-3 max-w-2xl text-sm text-neutral-300">
-          Zero-Burn BYOK AI Gateway &amp; Multi-Agent Workspace. Five trust zones, write-only
-          KMS-enveloped Key Vault, intelligent Auto Mode failover, and 8 specialized studios.
+        <p className="max-w-2xl text-sm text-zinc-600 dark:text-zinc-300 sm:text-base">
+          Bring your own free AI provider keys with KMS envelope encryption,
+          strict write-only vault isolation, automatic rate-limit failover, and
+          8 specialized studios.
         </p>
-      </header>
 
-      <section aria-labelledby="agents-heading">
-        <h2 id="agents-heading" className="mb-4 text-lg font-semibold">
-          Eight Specialized Agents (Track 3 Implementation Ready)
-        </h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {AGENTS.map((agent) => (
-            <article
-              key={agent.id}
-              className="rounded-lg border border-neutral-800 bg-neutral-900/60 p-4"
-            >
-              <h3 className="text-sm font-semibold">{agent.name}</h3>
-              <p className="mt-2 text-xs text-neutral-400">{agent.tags}</p>
-            </article>
-          ))}
+        <div className="flex flex-wrap gap-3 pt-2">
+          <Button asChild size="lg">
+            <Link href="/auth/signup">
+              Get Started
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </Link>
+          </Button>
+          <Button asChild variant="outline" size="lg">
+            <Link href="/onboarding">
+              <KeyRound className="h-4 w-4" aria-hidden="true" />
+              Key Onboarding Wizard
+            </Link>
+          </Button>
+          <Button asChild variant="secondary" size="lg">
+            <Link href="/workspace">Open Workspace</Link>
+          </Button>
         </div>
       </section>
-    </main>
+
+      <section
+        aria-labelledby="highlights-heading"
+        className="grid gap-4 md:grid-cols-3"
+      >
+        <h2 id="highlights-heading" className="sr-only">
+          Platform Highlights
+        </h2>
+        <Card>
+          <CardHeader>
+            <div className="flex items-center gap-2">
+              <ShieldCheck
+                className="h-5 w-5 text-emerald-700 dark:text-emerald-400"
+                aria-hidden="true"
+              />
+              <CardTitle className="text-base">Write-Only Key Vault</CardTitle>
+            </div>
+            <CardDescription>
+              Keys are encrypted in our isolated Zone 4 Key Broker with per-user
+              DEKs and never revealed back to browsers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-xs text-zinc-600 dark:text-zinc-400">
+            Masked last-4 previews, SHA-256 fingerprints, step-up re-auth, and
+            one-click crypto-shred.
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">2-of-3 Starter Unlock</CardTitle>
+            <CardDescription>
+              Connect at least two of Google AI Studio, Groq, or OpenRouter
+              (:free) to arm Auto Mode failover and unlock the workspace.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-xs text-zinc-600 dark:text-zinc-400">
+            Step-by-step non-technical guides, inline Test Key checks, and
+            transparent provider term notices.
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">
+              Phishing-Resistant Auth
+            </CardTitle>
+            <CardDescription>
+              httpOnly __Host- sessions, Argon2id, TOTP MFA, WebAuthn passkeys,
+              and Cloudflare Turnstile protection.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="text-xs text-zinc-600 dark:text-zinc-400">
+            Zero session or key storage in localStorage or sessionStorage.
+          </CardContent>
+        </Card>
+      </section>
+    </div>
   );
 }
