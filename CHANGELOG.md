@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 4 (Part A)
+
+### Added
+- **Media Assets & Content Reports Schema (`20261205_0004`):** Added reversible Alembic migration creating `app.media_assets` (with TTL `expires_at` lifecycle index) and `app.content_reports`, enforcing `web_role` CRUD grants, explicit `broker_role` `REVOKE ALL`, and `FORCE ROW LEVEL SECURITY` on both tables; implemented `PostgresMediaRepository` and `InMemoryMediaRepository`.
+- **Private R2 Storage Client & Magic-Byte Validator (`api/app/storage/`):** Implemented `validate_upload_bytes` (magic-byte, extension, MIME, and 10/25/20 MB caps rejecting executables, SVG/HTML scripts in image slots, and MIME mismatches pre-R2) and `R2StorageClient` (`Boto3R2StorageClient` SigV4 + `InMemoryR2StorageClient`) with `quarantine/{user_id}/{asset_id}/...` -> `users/{user_id}/{asset_id}/...` promotion, `<= 900s` signed download URLs, and `purge_expired_assets`.
+- **Async Redis + ClamAV Quarantine Worker & Media Routes (`api/app/workers/clamav_scanner.py`, `api/app/routes/media.py`):** Added `velqora:queue:clamav_scan` worker (`ClamdTcpClient` `zINSTREAM` + EICAR-aware `MockClamAVClient`), OpenAPI 3.1 + `mock-server` synced endpoints (`POST /v1/media/upload`, `GET /v1/media/{asset_id}`, `GET /v1/media/{asset_id}/download-url`, `DELETE /v1/media/{asset_id}`, `POST /v1/media/{asset_id}/report`), opt-in `clamav` service under Compose `media` profile, `.env.example`, and quarantine/EICAR/RLS/contract test suites.
+
 ## [Unreleased] - Sprint 3 (Part C)
 
 ### Added
