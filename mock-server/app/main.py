@@ -8,6 +8,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi import FastAPI, Header, Response
 from fastapi.responses import JSONResponse, StreamingResponse
@@ -182,6 +183,23 @@ async def chat_completions(
             },
         )
 
+    if scenario == "mock-403":
+        return JSONResponse(
+            status_code=403,
+            content={
+                "error": {
+                    "code": "forbidden_api_key",
+                    "message": "Simulated 403 forbidden API key.",
+                }
+            },
+        )
+
+    if scenario == "mock-redirect":
+        return Response(
+            status_code=302,
+            headers={"Location": "https://evil.redirect.invalid/steal"},
+        )
+
     if scenario == "mock-503":
         return JSONResponse(
             status_code=503,
@@ -234,6 +252,207 @@ async def chat_completions(
                 }
             ],
             "usage": {"prompt_tokens": 12, "completion_tokens": 5, "total_tokens": 17},
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Simulated Google Gemini & Anthropic Messages Endpoints (Sprint 2 Part A)
+# ---------------------------------------------------------------------------
+def _scenario_error_response(scenario: str | None) -> Response | None:
+    if scenario == "mock-401":
+        return JSONResponse(
+            status_code=401,
+            content={"error": {"code": "invalid_api_key", "message": "Simulated 401."}},
+        )
+    if scenario == "mock-403":
+        return JSONResponse(
+            status_code=403,
+            content={"error": {"code": "forbidden", "message": "Simulated 403."}},
+        )
+    if scenario in {"mock-429-rpm", "mock-429-rpd"}:
+        retry = "86400" if scenario == "mock-429-rpd" else "45"
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": retry},
+            content={"error": {"code": "rate_limit", "message": "Simulated 429."}},
+        )
+    if scenario == "mock-503":
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "15"},
+            content={"error": {"code": "provider_unavailable", "message": "Simulated 503."}},
+        )
+    if scenario == "mock-redirect":
+        return Response(
+            status_code=302,
+            headers={"Location": "https://evil.redirect.invalid/steal"},
+        )
+    return None
+
+
+async def _stream_gemini_ok() -> AsyncIterator[str]:
+    for piece in ("VELQORA ", "Gemini ", "stream."):
+        chunk = {
+            "candidates": [
+                {
+                    "content": {"role": "model", "parts": [{"text": piece}]},
+                    "finishReason": None,
+                }
+            ]
+        }
+        yield f"data: {json.dumps(chunk)}\n\n"
+        await asyncio.sleep(0.01)
+    done_chunk = {
+        "candidates": [
+            {
+                "content": {"role": "model", "parts": []},
+                "finishReason": "STOP",
+            }
+        ],
+        "usageMetadata": {
+            "promptTokenCount": 10,
+            "candidatesTokenCount": 6,
+            "totalTokenCount": 16,
+        },
+    }
+    yield f"data: {json.dumps(done_chunk)}\n\n"
+
+
+async def _stream_gemini_midstream_drop() -> AsyncIterator[str]:
+    chunk = {
+        "candidates": [
+            {
+                "content": {"role": "model", "parts": [{"text": "Partial Gemini "}]},
+                "finishReason": None,
+            }
+        ]
+    }
+    yield f"data: {json.dumps(chunk)}\n\n"
+    err = {"error": {"code": 503, "message": "Simulated mid-stream Gemini drop"}}
+    yield f"data: {json.dumps(err)}\n\n"
+
+
+@app.post("/v1beta/models/{model_path:path}", response_model=None)
+async def mock_gemini_generate(
+    model_path: str,
+    payload: dict[str, Any],
+    x_mock_scenario: str | None = Header(default=None),
+    x_mock_delay_ms: int = Header(default=2500),
+) -> Response:
+    """Simulate Google Gemini generateContent and streamGenerateContent."""
+    del payload
+    if err := _scenario_error_response(x_mock_scenario):
+        return err
+    if x_mock_scenario == "mock-slow-ttft" and x_mock_delay_ms > 0:
+        await asyncio.sleep(x_mock_delay_ms / 1000.0)
+
+    if model_path.endswith(":streamGenerateContent"):
+        if x_mock_scenario == "mock-midstream-error":
+            return StreamingResponse(
+                _stream_gemini_midstream_drop(),
+                media_type="text/event-stream",
+            )
+        return StreamingResponse(_stream_gemini_ok(), media_type="text/event-stream")
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "candidates": [
+                {
+                    "content": {
+                        "role": "model",
+                        "parts": [{"text": "VELQORA Gemini mock response healthy."}],
+                    },
+                    "finishReason": "STOP",
+                }
+            ],
+            "usageMetadata": {
+                "promptTokenCount": 11,
+                "candidatesTokenCount": 6,
+                "totalTokenCount": 17,
+            },
+        },
+    )
+
+
+async def _stream_anthropic_ok(model: str) -> AsyncIterator[str]:
+    msg_start = {
+        "type": "message_start",
+        "message": {
+            "id": f"msg_{uuid.uuid4().hex[:10]}",
+            "model": model,
+            "usage": {"input_tokens": 9},
+        },
+    }
+    yield f"event: message_start\ndata: {json.dumps(msg_start)}\n\n"
+    for piece in ("VELQORA ", "Anthropic ", "stream."):
+        delta = {
+            "type": "content_block_delta",
+            "index": 0,
+            "delta": {"type": "text_delta", "text": piece},
+        }
+        yield f"event: content_block_delta\ndata: {json.dumps(delta)}\n\n"
+        await asyncio.sleep(0.01)
+    msg_delta = {
+        "type": "message_delta",
+        "delta": {"stop_reason": "end_turn"},
+        "usage": {"output_tokens": 5},
+    }
+    yield f"event: message_delta\ndata: {json.dumps(msg_delta)}\n\n"
+    yield 'event: message_stop\ndata: {"type":"message_stop"}\n\n'
+
+
+async def _stream_anthropic_midstream_drop(model: str) -> AsyncIterator[str]:
+    msg_start = {
+        "type": "message_start",
+        "message": {"id": f"msg_{uuid.uuid4().hex[:10]}", "model": model},
+    }
+    yield f"event: message_start\ndata: {json.dumps(msg_start)}\n\n"
+    delta = {
+        "type": "content_block_delta",
+        "index": 0,
+        "delta": {"type": "text_delta", "text": "Partial Anthropic "},
+    }
+    yield f"event: content_block_delta\ndata: {json.dumps(delta)}\n\n"
+    err = {
+        "type": "error",
+        "error": {"type": "overloaded_error", "message": "Simulated mid-stream drop"},
+    }
+    yield f"event: error\ndata: {json.dumps(err)}\n\n"
+
+
+@app.post("/v1/messages", response_model=None)
+async def mock_anthropic_messages(
+    payload: dict[str, Any],
+    x_mock_scenario: str | None = Header(default=None),
+    x_mock_delay_ms: int = Header(default=2500),
+) -> Response:
+    """Simulate Anthropic Messages API (non-streaming and SSE streaming)."""
+    if err := _scenario_error_response(x_mock_scenario):
+        return err
+    if x_mock_scenario == "mock-slow-ttft" and x_mock_delay_ms > 0:
+        await asyncio.sleep(x_mock_delay_ms / 1000.0)
+
+    model = str(payload.get("model", "claude-sonnet-4-5"))
+    if payload.get("stream"):
+        if x_mock_scenario == "mock-midstream-error":
+            return StreamingResponse(
+                _stream_anthropic_midstream_drop(model),
+                media_type="text/event-stream",
+            )
+        return StreamingResponse(_stream_anthropic_ok(model), media_type="text/event-stream")
+
+    return JSONResponse(
+        status_code=200,
+        content={
+            "id": f"msg_{uuid.uuid4().hex[:10]}",
+            "type": "message",
+            "role": "assistant",
+            "model": model,
+            "content": [{"type": "text", "text": "VELQORA Anthropic mock response healthy."}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 10, "output_tokens": 6},
         },
     )
 

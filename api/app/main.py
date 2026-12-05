@@ -29,6 +29,7 @@ from .db.auth_repository import AuthRepository, PostgresAuthRepository
 from .routes.auth import router as auth_router
 from .routes.health import router as health_router
 from .routes.keys import router as keys_router
+from .routes.models import router as models_router
 
 logger = logging.getLogger("velqora.api")
 
@@ -215,6 +216,7 @@ def create_app(
     application.include_router(health_router)
     application.include_router(auth_router)
     application.include_router(keys_router)
+    application.include_router(models_router)
     return application
 
 

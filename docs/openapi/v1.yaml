@@ -679,6 +679,18 @@ paths:
                   deleted:
                     type: boolean
 
+  /v1/models:
+    get:
+      tags: ["Model Registry & Catalog (Zone 3)"]
+      summary: Retrieve validated model and provider catalog with optional user key availability flags
+      responses:
+        "200":
+          description: Validated provider and model catalog enriched with user key availability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ModelCatalogResponse"
+
   /v1/registry/models:
     get:
       summary: Retrieve signed model registry catalog with provider term badges
@@ -1742,3 +1754,100 @@ components:
           enum: [active, invalid]
         audited:
           type: boolean
+
+    CatalogModelItem:
+      type: object
+      required:
+        - model_id
+        - display_name
+        - provider_id
+        - provider_name
+        - tier
+        - capabilities
+        - default_enabled
+        - user_has_key
+        - user_key_status
+      properties:
+        model_id:
+          type: string
+        display_name:
+          type: string
+        provider_id:
+          type: string
+        provider_name:
+          type: string
+        tier:
+          type: string
+        capabilities:
+          type: array
+          items:
+            type: string
+        context_window:
+          type: ["integer", "null"]
+        default_enabled:
+          type: boolean
+        user_has_key:
+          type: boolean
+        user_key_status:
+          type: string
+          enum: [active, invalid, none]
+        privacy_and_terms:
+          type: object
+
+    CatalogProviderItem:
+      type: object
+      required:
+        - provider_id
+        - display_name
+        - tier
+        - adapter
+        - zero_key_pool
+        - paid_only
+        - user_has_key
+        - user_key_status
+        - models
+      properties:
+        provider_id:
+          type: string
+        display_name:
+          type: string
+        tier:
+          type: string
+        region:
+          type: string
+        adapter:
+          type: string
+        zero_key_pool:
+          type: boolean
+        paid_only:
+          type: boolean
+        user_has_key:
+          type: boolean
+        user_key_status:
+          type: string
+          enum: [active, invalid, none]
+        privacy_and_terms:
+          type: object
+        rate_limits:
+          type: object
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogModelItem"
+
+    ModelCatalogResponse:
+      type: object
+      required: [catalog_version, schema_version, providers, models]
+      properties:
+        catalog_version:
+          type: string
+        schema_version:
+          type: string
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogProviderItem"
+        models:
+          type: array
+          items:
+            $ref: "#/components/schemas/CatalogModelItem"
