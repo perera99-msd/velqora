@@ -56,3 +56,7 @@ Desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Playwright E2E artifacts
+web/test-results/
+web/playwright-report/

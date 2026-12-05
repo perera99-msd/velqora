@@ -128,7 +128,14 @@ jobs:
         run: npm ci
       - name: TypeScript typecheck
         run: npm run typecheck
-      # ESLint (flat config) is introduced in Sprint 1 together with the first UI features.
+      - name: Run unit and WCAG 2.1 AA axe accessibility tests
+        run: npm test
+      - name: Build Next.js production bundle
+        run: npm run build
+      - name: Install Playwright Chromium and run E2E suite
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:e2e
 
   docker-build-check:
     name: Verify Service Docker Builds

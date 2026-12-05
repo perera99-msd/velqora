@@ -18,10 +18,11 @@ const securityHeaders = [
     value: [
       "default-src 'self'",
       "script-src 'self' https://challenges.cloudflare.com",
-      "style-src 'self' 'unsafe-inline'",
+      "style-src 'self'",
       "img-src 'self' data: blob:",
       `frame-src ${artifactOrigin} https://challenges.cloudflare.com`,
       "frame-ancestors 'none'",
+      "object-src 'none'",
       "base-uri 'self'",
       "form-action 'self'",
     ].join("; "),
