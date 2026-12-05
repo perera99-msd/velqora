@@ -5,6 +5,14 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 3 (Part A)
+
+### Added
+- **Tenant-Isolated Chat Persistence & Alembic Migration (`20261205_0003`):** Added reversible migration creating `app.chat_folders`, expanding `app.chat_threads` (`folder_id`, `title`, `agent_mode`, `pinned`, `archived_at`, `updated_at`), and creating `app.chat_messages` (`parent_message_id` branching, `status`, `provider_id`, `model_id`, `provider_error_code`, sanitized `metadata_json`), with GIN full-text search indexes, `web_role` CRUD grants, `broker_role` zero-access revocations, and `FORCE ROW LEVEL SECURITY` on all three tables.
+- **Folders, Threads, Branching & Search API (`api/app/routes/conversations.py` & `api/app/db/chat_repository.py`):** Implemented OpenAPI 3.1-first CRUD for `/v1/folders`, `/v1/threads` (with `folder_id`, `q` full-text search across titles and message bodies, `include_archived`, `limit`, `offset`), `/v1/threads/{thread_id}` (full branched message tree + `branch_groups`), and `POST /v1/threads/{thread_id}/messages/{message_id}/branch`; synced `mock-server/app/main.py` and wired `POST /v1/chat/completions` for automatic message persistence, mid-stream `status="interrupted"` partial token saving, and `continue_message_id` continuation.
+- **Sub-150ms General Chat Intent Redirection Classifier (`api/app/gateway/intent.py`):** Added zero-network deterministic `IntentClassifier` detecting `image_gen`, `video_gen`, `data_analysis` (including `.csv`/`.xlsx` attachments), `audio_stt`, and `audio_tts` intents in `general` mode and emitting structured `delegation` cards (`has_compatible_key: true` with `cta_route` vs. `has_compatible_key: false` with `recommended_providers` and `onboarding_route: "/onboarding"`).
+- **Hard Execution Guard & Provider-Term Badges (`api/app/gateway/router.py`, `registry.py`, `routes/models.py`, `routes/chat.py`):** Exposed normalized `provider_terms` (`training_policy`, `commercial_ok`, `prototyping_only`, `quota_note`, `ui_badge`) on `GET /v1/models` and `POST /v1/chat/completions`, and enforced pre-socket `ModelCompatibilityError` (`422 INCOMPATIBLE_MODEL`) blocking incompatible manual model selections before any outbound HTTP call.
+
 ## [Unreleased] - Sprint 2 (Part C)
 
 ### Added
