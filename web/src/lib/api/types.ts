@@ -176,3 +176,100 @@ export interface KeyTestResponse {
   outcome: KeyTestOutcome;
   message: string;
 }
+
+// --- Model & Provider Catalog (`GET /v1/models`) ---
+
+export interface CatalogModelItem {
+  model_id: string;
+  display_name: string;
+  provider_id: string;
+  provider_name: string;
+  tier: string;
+  capabilities: string[];
+  context_window: number | null;
+  default_enabled: boolean;
+  user_has_key: boolean;
+  user_key_status: "active" | "invalid" | "none";
+  privacy_and_terms?: Record<string, unknown>;
+}
+
+export interface CatalogProviderItem {
+  provider_id: string;
+  display_name: string;
+  tier: string;
+  region?: string;
+  adapter: string;
+  zero_key_pool: boolean;
+  paid_only: boolean;
+  user_has_key: boolean;
+  user_key_status: "active" | "invalid" | "none";
+  privacy_and_terms?: Record<string, unknown>;
+  rate_limits?: Record<string, unknown>;
+  models: CatalogModelItem[];
+}
+
+export interface ModelCatalogResponse {
+  catalog_version: string;
+  schema_version: string;
+  providers: CatalogProviderItem[];
+  models: CatalogModelItem[];
+}
+
+// --- Auto-Routed Streaming Chat Completions (`POST /v1/chat/completions`) ---
+
+export type ChatRole = "system" | "user" | "assistant" | "tool";
+
+export interface ChatMessagePayload {
+  role: ChatRole;
+  content: string;
+}
+
+export interface ChatCompletionRequest {
+  model: string;
+  messages: ChatMessagePayload[];
+  stream: boolean;
+  temperature?: number;
+  max_tokens?: number;
+  agent_mode?: string;
+  privacy_shield?: boolean;
+  allow_paid_escalation?: boolean;
+}
+
+export interface VelqoraFailoverEvent {
+  from_provider_id: string;
+  from_model_id: string;
+  reason: string;
+  status_code?: number | null;
+  retry_after_seconds?: number | null;
+}
+
+export interface VelqoraRouteMeta {
+  provider_id: string;
+  model_id: string;
+  tier: string;
+  agent_mode: string;
+  failover_count: number;
+  recovered_midstream: boolean;
+  failover_events: VelqoraFailoverEvent[];
+}
+
+export interface ChatCompletionResponse {
+  id: string;
+  object: "chat.completion";
+  created: number;
+  model: string;
+  choices: Array<{
+    index: number;
+    message: {
+      role: string;
+      content: string;
+    };
+    finish_reason: string | null;
+  }>;
+  usage?: {
+    prompt_tokens: number;
+    completion_tokens: number;
+    total_tokens: number;
+  };
+  velqora_meta: VelqoraRouteMeta;
+}

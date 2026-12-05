@@ -193,17 +193,58 @@ export interface Tier1GateStatus {
   powerPercent: number;
 }
 
+export function normalizeProviderId(providerId: string): string {
+  switch (providerId) {
+    case "google-ai-studio":
+      return "google_ai_studio";
+    case "openrouter-free":
+      return "openrouter";
+    case "cloudflare-workers-ai":
+      return "cloudflare_workers_ai";
+    case "nvidia-nim":
+      return "nvidia_nim";
+    default:
+      return providerId;
+  }
+}
+
+const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+  "google-ai-studio": "Google AI Studio",
+  google_ai_studio: "Google AI Studio",
+  groq: "Groq",
+  "openrouter-free": "OpenRouter (:free)",
+  openrouter: "OpenRouter (:free)",
+  "cloudflare-workers-ai": "Cloudflare Workers AI",
+  cloudflare_workers_ai: "Cloudflare Workers AI",
+  zai: "Z.ai",
+  "nvidia-nim": "NVIDIA NIM",
+  nvidia_nim: "NVIDIA NIM",
+  "cohere-trial": "Cohere Trial",
+  "sarvam-ai": "Sarvam AI",
+  anthropic: "Anthropic",
+  openai: "OpenAI",
+  "deepseek-official": "DeepSeek",
+  "google-gemini-paid": "Google Gemini (Paid)",
+  "openrouter-paid": "OpenRouter (Paid)",
+};
+
+export function getProviderDisplayName(providerId: string): string {
+  return PROVIDER_DISPLAY_NAMES[providerId] ?? providerId;
+}
+
 export function getTier1GateStatus(keys: readonly KeyMetadata[]): Tier1GateStatus {
   const activeProviderIds = new Set(
-    keys.filter((k) => k.status === "active").map((k) => k.provider_id)
+    keys
+      .filter((k) => k.status === "active")
+      .map((k) => normalizeProviderId(k.provider_id))
   );
 
   const configuredTier1Ids = TIER1_PROVIDERS.filter((p) =>
-    activeProviderIds.has(p.id)
+    activeProviderIds.has(normalizeProviderId(p.id))
   ).map((p) => p.id);
 
   const configuredTier2Ids = TIER2_PROVIDERS.filter((p) =>
-    activeProviderIds.has(p.id)
+    activeProviderIds.has(normalizeProviderId(p.id))
   ).map((p) => p.id);
 
   const activeTier1Count = configuredTier1Ids.length;
