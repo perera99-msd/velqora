@@ -41,9 +41,9 @@
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S2-01` | Track 2 | Tier 1 adapters (Google AI Studio, Groq, OpenRouter `:free` + SSE error parser) | `S1-05` | `Planned` |
-| `S2-02` | Track 2 | Tier 2 & Overflow adapters (Cloudflare, Z.ai, NVIDIA NIM, Kilo Code, OVHcloud) | `S2-01` | `Planned` |
-| `S2-03` | Track 2 | Strict Key-to-Host runtime assertion + `egress-allowlist.json` enforcement | `S2-01` | `Planned` |
+| `S2-01` | Track 2 | Tier 1 adapters (Google AI Studio, Groq, OpenRouter `:free` + SSE error parser) | `S1-05` | `Done` |
+| `S2-02` | Track 2 | Tier 2 & Overflow adapters (Cloudflare, Z.ai, NVIDIA NIM, Kilo Code, OVHcloud) | `S2-01` | `In Progress` |
+| `S2-03` | Track 2 | Strict Key-to-Host runtime assertion + `egress-allowlist.json` enforcement | `S2-01` | `Done` |
 | `S2-04` | Track 2 | SSRF-hardened Custom OpenAI-compatible provider (HTTPS, IP blocklist, connect-time DNS pin, no redirects) | `S2-03` | `Planned` |
 | `S2-05` | Track 2 | Auto Mode 4-stage scorer + Privacy Shield filter | `S2-02` | `Planned` |
 | `S2-06` | Track 2 | Redis Circuit Breaker (`COOLING_DOWN`/`EXHAUSTED`/`INVALID`) + Pre-stream failover | `S2-05` | `Planned` |
