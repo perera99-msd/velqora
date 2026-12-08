@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 4 (Part C)
+
+### Added
+- **Multimodal Studios Navigation & OpenAPI Client (`web/src/lib/studios.ts`, `web/src/components/studios/StudioNavTabs.tsx`, `web/src/app/workspace/studios/*`):** Added typed `StudiosApiClient` (cookie sessions + in-memory `X-CSRF-Token`, multipart `/v1/media/upload`, ClamAV scan polling, `Idempotency-Key` generation, and `/v1/studios/*` endpoints), accessible `StudioNavTabs` inside the unlocked `WorkspaceGate`, dedicated `/workspace/studios/image`, `/workspace/studios/voice`, and `/workspace/studios/video` routes, and direct deep-linking from General Chat `IntentRedirectionCard`.
+- **Image, Voice & Async Video Studio UIs + Content Takedown (`web/src/components/studios/`):** Implemented `ImageStudio` (Prompt Enhancer, aspect/style/model controls with disabled non-`image_gen` models, private R2 gallery, variations), `VoiceStudio` (ClamAV-polled STT upload with Transcript/Summary/Action Items + English/Indic multilingual TTS `mp3`/`wav`), `VideoStudio` (Alibaba Cloud Free-Quota Terms confirmation modal, async job progress polling with cancel/retry, video player, and 4-frame Storyboard Fallback grid), and `ReportTakedownModal` (`POST /v1/media/{asset_id}/report` immediate gallery/player removal).
+- **Multimodal Studios Vitest, `axe` & Playwright E2E Suites (`web/tests/unit/multimodal-studios.test.tsx`, `web/tests/e2e/multimodal-studios.spec.ts`):** Added component/state tests, light & dark WCAG 2.1 AA `axe-core` checks across all studios and modals, and end-to-end Playwright coverage verifying Image generation + Report/Takedown, clean Voice STT flow, 4-frame Video Storyboard Fallback, and zero key/token leaks in DOM or Web Storage.
+
 ## [Unreleased] - Sprint 4 (Part B)
 
 ### Added
