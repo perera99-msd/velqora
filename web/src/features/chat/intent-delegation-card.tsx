@@ -8,6 +8,13 @@ import { getProviderDisplayName } from "@/lib/providers/config";
 import { Button } from "@/components/ui/button";
 import { AGENT_MODES, type AgentModeId } from "./agent-modes";
 
+const STUDIO_ROUTE_BY_INTENT: Record<string, string> = {
+  image_gen: "/workspace/studios/image",
+  video_gen: "/workspace/studios/video",
+  audio_stt: "/workspace/studios/voice",
+  audio_tts: "/workspace/studios/voice",
+};
+
 export function IntentRedirectionCard({
   delegation,
   onSwitchAgent,
@@ -15,6 +22,7 @@ export function IntentRedirectionCard({
   delegation: IntentDelegationCard;
   onSwitchAgent?: (mode: AgentModeId) => void;
 }) {
+  const dedicatedStudioRoute = STUDIO_ROUTE_BY_INTENT[delegation.intent];
   const matchingWorkspaceAgent = AGENT_MODES.find(
     (m) => m.id === delegation.target_agent
   );
@@ -44,7 +52,14 @@ export function IntentRedirectionCard({
           </div>
         </div>
 
-        {matchingWorkspaceAgent && onSwitchAgent ? (
+        {dedicatedStudioRoute ? (
+          <Button asChild size="sm">
+            <Link href={dedicatedStudioRoute}>
+              <span>{label}</span>
+              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            </Link>
+          </Button>
+        ) : matchingWorkspaceAgent && onSwitchAgent ? (
           <Button
             type="button"
             size="sm"
