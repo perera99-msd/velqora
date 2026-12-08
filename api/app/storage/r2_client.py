@@ -51,6 +51,16 @@ class R2StorageClient(Protocol):
         content_type: str,
     ) -> str: ...
 
+    async def put_private_user_object(
+        self,
+        *,
+        user_id: str,
+        asset_id: str,
+        filename: str,
+        data: bytes,
+        content_type: str,
+    ) -> str: ...
+
     async def get_object_bytes(self, *, object_key: str) -> bytes | None: ...
 
     async def promote_to_private_user_storage(
@@ -106,6 +116,25 @@ class Boto3R2StorageClient:
         content_type: str,
     ) -> str:
         key = quarantine_object_key(user_id, asset_id, filename)
+        await asyncio.to_thread(
+            self._client.put_object,
+            Bucket=self._bucket,
+            Key=key,
+            Body=data,
+            ContentType=content_type,
+        )
+        return key
+
+    async def put_private_user_object(
+        self,
+        *,
+        user_id: str,
+        asset_id: str,
+        filename: str,
+        data: bytes,
+        content_type: str,
+    ) -> str:
+        key = private_user_object_key(user_id, asset_id, filename)
         await asyncio.to_thread(
             self._client.put_object,
             Bucket=self._bucket,
@@ -205,6 +234,19 @@ class InMemoryR2StorageClient:
         content_type: str,
     ) -> str:
         key = quarantine_object_key(user_id, asset_id, filename)
+        self._objects[key] = (bytes(data), content_type)
+        return key
+
+    async def put_private_user_object(
+        self,
+        *,
+        user_id: str,
+        asset_id: str,
+        filename: str,
+        data: bytes,
+        content_type: str,
+    ) -> str:
+        key = private_user_object_key(user_id, asset_id, filename)
         self._objects[key] = (bytes(data), content_type)
         return key
 

@@ -21,10 +21,12 @@ from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecor
 from ..db.chat_repository import ChatRepository
 from ..db.media_repository import MediaRepository
 from ..gateway.executor import ChatGatewayExecutor
+from ..gateway.multimodal import MultimodalStudioExecutor
 from ..gateway.registry import ProviderMetadata
 from ..gateway.router import ProviderHealthTracker
 from ..storage.r2_client import R2StorageClient
 from ..workers.clamav_scanner import ScanQueue
+from ..workers.video_worker import VideoJobStore
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,16 @@ def get_provider_health_tracker(request: Request) -> ProviderHealthTracker:
 def get_chat_executor(request: Request) -> ChatGatewayExecutor:
     executor: ChatGatewayExecutor = request.app.state.chat_executor
     return executor
+
+
+def get_multimodal_executor(request: Request) -> MultimodalStudioExecutor:
+    executor: MultimodalStudioExecutor = request.app.state.multimodal_executor
+    return executor
+
+
+def get_video_job_store(request: Request) -> VideoJobStore:
+    store: VideoJobStore = request.app.state.video_job_store
+    return store
 
 
 def get_provider_catalog(request: Request) -> dict[str, ProviderMetadata]:

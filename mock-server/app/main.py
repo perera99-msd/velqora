@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import hashlib
 import json
 import time
@@ -1155,3 +1156,427 @@ async def mock_media_report(asset_id: str, body: MockMediaReportRequest) -> JSON
             "resolved_at": "2026-12-05T00:00:00Z" if body.takedown_immediately else None,
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 4 Part B: Deterministic Multimodal Provider Endpoints & Studio Stubs
+# ---------------------------------------------------------------------------
+_MOCK_PNG_BYTES = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x02\x00\x00\x00\x90wS\xde\x00\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0"
+    b"\x00\x00\x03\x01\x01\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
+)
+_MOCK_MP3_BYTES = b"ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfb\x90\x64" + (b"\x00" * 64)
+_MOCK_WAV_BYTES = (
+    b"RIFF,\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00"
+    b"\x40\x1f\x00\x00\x80>\x00\x00\x02\x00\x10\x00data\x08\x00\x00\x00"
+    b"\x00\x00\x00\x00\x00\x00\x00\x00"
+)
+_MOCK_MP4_BYTES = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom\x00\x00\x00\x08mdat" + (
+    b"\x00" * 32
+)
+
+_MOCK_VIDEO_JOBS: dict[str, dict[str, Any]] = {}
+_MOCK_VIDEO_IDEMPOTENCY: dict[str, str] = {}
+
+
+def _mock_provider_failure(scenario: str | None) -> Response | None:
+    if scenario == "mock-429-rpm":
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "60"},
+            content={"error": {"code": "rate_limit_rpm", "message": "Simulated 429 RPM limit."}},
+        )
+    if scenario == "mock-429-rpd":
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "86400", "X-Quota-Scope": "rpd"},
+            content={"error": {"code": "quota_exhausted_rpd", "message": "Simulated 429 RPD."}},
+        )
+    if scenario == "mock-401":
+        return JSONResponse(
+            status_code=401,
+            content={"error": {"code": "invalid_api_key", "message": "Simulated 401 key error."}},
+        )
+    if scenario == "mock-403":
+        return JSONResponse(
+            status_code=403,
+            content={"error": {"code": "forbidden_api_key", "message": "Simulated 403 key error."}},
+        )
+    if scenario == "mock-503":
+        return JSONResponse(
+            status_code=503,
+            headers={"Retry-After": "15"},
+            content={"error": {"code": "provider_unavailable", "message": "Simulated 503 outage."}},
+        )
+    if scenario == "mock-redirect":
+        return Response(
+            status_code=302,
+            headers={"Location": "https://evil.redirect.invalid/steal"},
+        )
+    if scenario == "mock-timeout":
+        return JSONResponse(
+            status_code=504,
+            content={
+                "error": {"code": "gateway_timeout", "message": "Simulated upstream timeout."}
+            },
+        )
+    return None
+
+
+class MockProviderImageRequest(BaseModel):
+    model: str = "mock-image"
+    prompt: str
+    size: str = "1024x1024"
+    response_format: str = "b64_json"
+
+
+class MockProviderSpeechRequest(BaseModel):
+    model: str = "mock-tts"
+    input: str
+    voice: str = "en-alloy"
+    response_format: str = "mp3"
+
+
+class MockProviderVideoRequest(BaseModel):
+    model: str = "mock-video"
+    prompt: str
+    aspect_ratio: str = "16:9"
+    duration_seconds: int = 5
+
+
+@app.post("/v1/images/generations", response_model=None)
+async def mock_provider_image_generations(
+    body: MockProviderImageRequest,
+    x_mock_scenario: str | None = Header(default=None),
+) -> Response:
+    err = _mock_provider_failure(x_mock_scenario)
+    if err is not None:
+        return err
+    return JSONResponse(
+        status_code=200,
+        content={
+            "created": int(time.time()),
+            "data": [
+                {
+                    "b64_json": base64.b64encode(_MOCK_PNG_BYTES).decode("ascii"),
+                    "revised_prompt": body.prompt[:500],
+                }
+            ],
+        },
+    )
+
+
+@app.post("/v1/audio/transcriptions", response_model=None)
+async def mock_provider_audio_transcriptions(
+    x_mock_scenario: str | None = Header(default=None),
+) -> Response:
+    err = _mock_provider_failure(x_mock_scenario)
+    if err is not None:
+        return err
+    return JSONResponse(
+        status_code=200,
+        content={
+            "text": (
+                "VELQORA mock studio transcript: finalize multimodal Image, Voice, and Async "
+                "Video Studio pipelines and verify private R2 signed URLs."
+            )
+        },
+    )
+
+
+@app.post("/v1/audio/speech", response_model=None)
+async def mock_provider_audio_speech(
+    body: MockProviderSpeechRequest,
+    x_mock_scenario: str | None = Header(default=None),
+) -> Response:
+    err = _mock_provider_failure(x_mock_scenario)
+    if err is not None:
+        return err
+    if body.response_format.lower() == "wav":
+        return Response(content=_MOCK_WAV_BYTES, media_type="audio/wav")
+    return Response(content=_MOCK_MP3_BYTES, media_type="audio/mpeg")
+
+
+@app.post("/v1/videos/generations", response_model=None)
+async def mock_provider_video_generations(
+    body: MockProviderVideoRequest,
+    x_mock_scenario: str | None = Header(default=None),
+) -> Response:
+    del body
+    err = _mock_provider_failure(x_mock_scenario)
+    if err is not None:
+        return err
+    return JSONResponse(
+        status_code=200,
+        content={
+            "created": int(time.time()),
+            "data": [
+                {
+                    "b64_json": base64.b64encode(_MOCK_MP4_BYTES).decode("ascii"),
+                }
+            ],
+        },
+    )
+
+
+class MockStudioEnhanceRequest(BaseModel):
+    prompt: str
+    style_preset: str | None = None
+    aspect_ratio: str = "1:1"
+
+
+class MockStudioImageGenerateRequest(BaseModel):
+    prompt: str
+    aspect_ratio: str = "1:1"
+    style_preset: str | None = None
+    model_id: str = "auto"
+
+
+class MockStudioSttRequest(BaseModel):
+    asset_id: str
+    language: str | None = None
+    summarize: bool = True
+    model_id: str = "auto"
+
+
+class MockStudioTtsRequest(BaseModel):
+    text: str
+    voice_id: str = "en-alloy"
+    format: str = "mp3"
+    model_id: str = "auto"
+
+
+class MockStudioVideoJobRequest(BaseModel):
+    prompt: str
+    aspect_ratio: str = "16:9"
+    duration_seconds: int = 5
+    model_id: str = "auto"
+    mode: str = "auto"
+    fallback_to_storyboard: bool = True
+    idempotency_key: str | None = None
+    max_duration_seconds: int = 300
+    acknowledge_free_quota_terms: bool = False
+
+
+@app.post("/v1/studios/image/enhance-prompt")
+async def mock_studio_enhance_prompt(body: MockStudioEnhanceRequest) -> JSONResponse:
+    style_note = f", {body.style_preset} lighting and composition" if body.style_preset else ""
+    return JSONResponse(
+        status_code=200,
+        content={
+            "original_prompt": body.prompt,
+            "enhanced_prompt": (
+                f"{body.prompt}{style_note}, ultra-crisp cinematic detail, "
+                f"framed for {body.aspect_ratio}"
+            ),
+            "provider_id": "groq",
+            "model_id": "openai/gpt-oss-120b",
+            "velqora_meta": {"provider_id": "groq", "model_id": "openai/gpt-oss-120b"},
+        },
+    )
+
+
+@app.post("/v1/studios/image/generate", status_code=201)
+async def mock_studio_image_generate(body: MockStudioImageGenerateRequest) -> JSONResponse:
+    aid = str(uuid.uuid4())
+    now_iso = "2026-12-08T00:00:00Z"
+    rec = {
+        "asset_id": aid,
+        "thread_id": None,
+        "studio_type": "image",
+        "direction": "generated",
+        "original_filename": f"velqora-image-{aid[:8]}.png",
+        "mime_type": "image/png",
+        "byte_size": len(_MOCK_PNG_BYTES),
+        "sha256_hex": hashlib.sha256(_MOCK_PNG_BYTES).hexdigest(),
+        "scan_status": "clean",
+        "provider_id": "cloudflare-workers-ai",
+        "model_id": "@cf/black-forest-labs/flux-1-schnell",
+        "prompt_summary": body.prompt[:240],
+        "expires_at": None,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_MEDIA[aid] = rec
+    return JSONResponse(
+        status_code=201,
+        content={
+            "asset_id": aid,
+            "asset": rec,
+            "download_url": f"https://r2.velqora.invalid/users/mock/{aid}?X-Amz-Expires=300",
+            "expires_in_seconds": 300,
+            "expires_at": "2026-12-08T00:05:00Z",
+            "aspect_ratio": body.aspect_ratio,
+            "style_preset": body.style_preset,
+            "provider_id": "cloudflare-workers-ai",
+            "model_id": "@cf/black-forest-labs/flux-1-schnell",
+            "velqora_meta": {
+                "provider_id": "cloudflare-workers-ai",
+                "model_id": "@cf/black-forest-labs/flux-1-schnell",
+            },
+        },
+    )
+
+
+@app.post("/v1/studios/image/{asset_id}/variations", status_code=201)
+async def mock_studio_image_variation(
+    asset_id: str,
+    body: MockStudioImageGenerateRequest | None = None,
+) -> JSONResponse:
+    src = _MOCK_MEDIA.get(asset_id)
+    if src is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Asset not found"}},
+        )
+    prompt = body.prompt if body is not None else (src.get("prompt_summary") or "Variation")
+    return await mock_studio_image_generate(MockStudioImageGenerateRequest(prompt=prompt))
+
+
+@app.get("/v1/studios/image/gallery")
+async def mock_studio_image_gallery(limit: int = 24, offset: int = 0) -> JSONResponse:
+    images = [
+        r
+        for r in _MOCK_MEDIA.values()
+        if r["studio_type"] == "image" and r["scan_status"] == "clean"
+    ]
+    page = images[offset : offset + limit]
+    items = [
+        {
+            "asset_id": r["asset_id"],
+            "asset": r,
+            "download_url": f"https://r2.velqora.invalid/users/mock/{r['asset_id']}?X-Amz-Expires=300",
+            "expires_in_seconds": 300,
+            "expires_at": "2026-12-08T00:05:00Z",
+            "aspect_ratio": "1:1",
+            "style_preset": None,
+            "provider_id": r["provider_id"] or "cloudflare-workers-ai",
+            "model_id": r["model_id"] or "@cf/black-forest-labs/flux-1-schnell",
+            "velqora_meta": None,
+        }
+        for r in page
+    ]
+    return JSONResponse(
+        status_code=200,
+        content={"items": items, "total": len(images), "limit": limit, "offset": offset},
+    )
+
+
+@app.post("/v1/studios/voice/stt")
+async def mock_studio_voice_stt(body: MockStudioSttRequest) -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "asset_id": body.asset_id,
+            "transcript_asset_id": str(uuid.uuid4()),
+            "transcript": "VELQORA mock studio transcript.",
+            "summary": "Summary of uploaded audio clip." if body.summarize else None,
+            "action_items": ["Verify multimodal endpoints"] if body.summarize else [],
+            "language": body.language,
+            "provider_id": "groq",
+            "model_id": "whisper-large-v3-turbo",
+            "summary_provider_id": "groq" if body.summarize else None,
+            "summary_model_id": "openai/gpt-oss-120b" if body.summarize else None,
+            "velqora_meta": {"provider_id": "groq", "model_id": "whisper-large-v3-turbo"},
+        },
+    )
+
+
+@app.post("/v1/studios/voice/tts", status_code=201)
+async def mock_studio_voice_tts(body: MockStudioTtsRequest) -> JSONResponse:
+    aid = str(uuid.uuid4())
+    fmt = "wav" if body.format == "wav" else "mp3"
+    raw = _MOCK_WAV_BYTES if fmt == "wav" else _MOCK_MP3_BYTES
+    mime = "audio/wav" if fmt == "wav" else "audio/mpeg"
+    now_iso = "2026-12-08T00:00:00Z"
+    rec = {
+        "asset_id": aid,
+        "thread_id": None,
+        "studio_type": "audio_tts",
+        "direction": "generated",
+        "original_filename": f"velqora-tts-{aid[:8]}.{fmt}",
+        "mime_type": mime,
+        "byte_size": len(raw),
+        "sha256_hex": hashlib.sha256(raw).hexdigest(),
+        "scan_status": "clean",
+        "provider_id": "groq",
+        "model_id": "orpheus-v1-english",
+        "prompt_summary": body.text[:240],
+        "expires_at": None,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_MEDIA[aid] = rec
+    return JSONResponse(
+        status_code=201,
+        content={
+            "asset_id": aid,
+            "asset": rec,
+            "download_url": f"https://r2.velqora.invalid/users/mock/{aid}?X-Amz-Expires=300",
+            "expires_in_seconds": 300,
+            "expires_at": "2026-12-08T00:05:00Z",
+            "format": fmt,
+            "voice_id": body.voice_id,
+            "provider_id": "groq",
+            "model_id": "orpheus-v1-english",
+            "velqora_meta": {"provider_id": "groq", "model_id": "orpheus-v1-english"},
+        },
+    )
+
+
+@app.post("/v1/studios/video/jobs", status_code=202)
+async def mock_studio_video_submit(
+    body: MockStudioVideoJobRequest,
+    idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
+) -> JSONResponse:
+    idem = idempotency_key or body.idempotency_key
+    if not idem:
+        return JSONResponse(
+            status_code=422,
+            content={
+                "error": {"code": "MISSING_IDEMPOTENCY_KEY", "message": "Idempotency-Key required"}
+            },
+        )
+    if idem in _MOCK_VIDEO_IDEMPOTENCY:
+        existing = _MOCK_VIDEO_JOBS[_MOCK_VIDEO_IDEMPOTENCY[idem]]
+        return JSONResponse(status_code=200, content=existing)
+    jid = str(uuid.uuid4())
+    now_iso = "2026-12-08T00:00:00Z"
+    is_sb = body.mode == "storyboard"
+    job: dict[str, Any] = {
+        "job_id": jid,
+        "status": "succeeded" if is_sb else "queued",
+        "mode": "storyboard" if is_sb else "video",
+        "progress_pct": 100 if is_sb else 0,
+        "prompt_summary": body.prompt[:240],
+        "aspect_ratio": body.aspect_ratio,
+        "retry_count": 0,
+        "max_retries": 2,
+        "max_duration_seconds": body.max_duration_seconds,
+        "asset_id": None,
+        "download_url": None,
+        "expires_in_seconds": None,
+        "frames": [],
+        "provider_id": None,
+        "model_id": None,
+        "error_code": None,
+        "error_message": None,
+        "velqora_meta": None,
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_VIDEO_JOBS[jid] = job
+    _MOCK_VIDEO_IDEMPOTENCY[idem] = jid
+    return JSONResponse(status_code=200 if is_sb else 202, content=job)
+
+
+@app.get("/v1/studios/video/jobs/{job_id}")
+async def mock_studio_video_poll(job_id: str) -> JSONResponse:
+    job = _MOCK_VIDEO_JOBS.get(job_id)
+    if job is None:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Job not found"}},
+        )
+    return JSONResponse(status_code=200, content=job)

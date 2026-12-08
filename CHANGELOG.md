@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 4 (Part B)
+
+### Added
+- **Multimodal Studio Executor & OpenAPI/Mock Contracts (`api/app/gateway/multimodal.py`, `docs/openapi/v1.yaml`, `mock-server/app/main.py`):** Added OpenAPI 3.1 contracts and deterministic `mock-server` provider/studio simulations (`429`/`503`/timeout, PNG/MP3/WAV/MP4) alongside `MultimodalStudioExecutor` enforcing strict `image_gen`, `stt`, `tts`, and `video_gen` capability routing, pre-socket `422 INCOMPATIBLE_MODEL` guardrails, the Alibaba Cloud Free-Quota Guard (`403 terms_acknowledgment_required`), `EgressGuard` transport, and ephemeral `SecretStr` key unwrapping.
+- **Image Studio & Voice Studio APIs (`api/app/routes/studios_image.py`, `api/app/routes/studios_voice.py`):** Implemented `POST /v1/studios/image/enhance-prompt`, `POST /v1/studios/image/generate`, `POST /v1/studios/image/{asset_id}/variations`, and tenant-isolated `GET /v1/studios/image/gallery` (`<= 900s` signed URLs), plus `POST /v1/studios/voice/stt` (blocking `pending_scan` with `409` and `infected` with `422` pre-R2, with optional LLM `summary` + `action_items`) and English/Indic multilingual `POST /v1/studios/voice/tts` (`mp3` | `wav`).
+- **Async Video Studio Queue, Orphan Sweeper & 4-Frame Storyboard Fallback (`api/app/routes/studios_video.py`, `api/app/workers/video_worker.py`):** Implemented Redis-backed `velqora:queue:video_jobs` (`RedisVideoJobStore` + `InMemoryVideoJobStore`) with `(user_id, idempotency_key)` deduplication, `VideoStudioWorker` (`queued` -> `running` -> `succeeded`/`failed` with bounded exponential retries `max_retries=2` and hard `max_duration_seconds` timeouts), automatic 4-frame Image Studio Storyboard Fallback when no `video_gen` key is configured, `sweep_orphaned_video_jobs`, `cleanup_expired_media_assets`, and security/contract pytest suites.
+
 ## [Unreleased] - Sprint 4 (Part A)
 
 ### Added
