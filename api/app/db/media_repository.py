@@ -128,6 +128,22 @@ class MediaRepository(Protocol):
         as_of: datetime | None = None,
     ) -> list[MediaAssetRecord]: ...
 
+    async def list_all_expired_assets(
+        self,
+        *,
+        as_of: datetime | None = None,
+    ) -> list[MediaAssetRecord]: ...
+
+    async def list_assets(
+        self,
+        *,
+        user_id: str,
+        studio_type: str | None = None,
+        direction: str | None = None,
+        limit: int = 24,
+        offset: int = 0,
+    ) -> tuple[list[MediaAssetRecord], int]: ...
+
     async def create_report(
         self,
         *,
@@ -340,6 +356,92 @@ class PostgresMediaRepository:
             )
             return [self._row_to_asset(r) for r in res.fetchall()]
 
+    async def list_all_expired_assets(
+        self,
+        *,
+        as_of: datetime | None = None,
+    ) -> list[MediaAssetRecord]:
+        cutoff = as_of or datetime.now(UTC)
+        expired: list[MediaAssetRecord] = []
+        async with self._engine.begin() as conn:
+            users_res = await conn.execute(text("SELECT user_id FROM app.users"))
+            user_ids = [str(r.user_id) for r in users_res.fetchall()]
+            for uid in user_ids:
+                await self._set_rls_user(conn, uid)
+                res = await conn.execute(
+                    text(
+                        """
+                        SELECT asset_id, user_id, thread_id, studio_type, direction,
+                               object_key, original_filename, mime_type, byte_size,
+                               sha256_hex, scan_status, provider_id, model_id,
+                               prompt_summary, expires_at, created_at, updated_at
+                        FROM app.media_assets
+                        WHERE user_id = CAST(:uid AS uuid)
+                          AND expires_at IS NOT NULL
+                          AND expires_at <= :cutoff
+                          AND scan_status <> 'deleted'
+                        """
+                    ),
+                    {"uid": uid, "cutoff": cutoff},
+                )
+                expired.extend(self._row_to_asset(r) for r in res.fetchall())
+        return expired
+
+    async def list_assets(
+        self,
+        *,
+        user_id: str,
+        studio_type: str | None = None,
+        direction: str | None = None,
+        limit: int = 24,
+        offset: int = 0,
+    ) -> tuple[list[MediaAssetRecord], int]:
+        clamped_limit = max(1, min(limit, 100))
+        clamped_offset = max(0, offset)
+        params: dict[str, Any] = {
+            "uid": user_id,
+            "studio_type": studio_type,
+            "direction": direction,
+            "lim": clamped_limit,
+            "off": clamped_offset,
+        }
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            cnt = await conn.execute(
+                text(
+                    """
+                    SELECT COUNT(*) AS total
+                    FROM app.media_assets
+                    WHERE user_id = CAST(:uid AS uuid)
+                      AND scan_status = 'clean'
+                      AND (CAST(:studio_type AS text) IS NULL OR studio_type = :studio_type)
+                      AND (CAST(:direction AS text) IS NULL OR direction = :direction)
+                    """
+                ),
+                params,
+            )
+            count_row = cnt.fetchone()
+            total = int(count_row.total) if count_row is not None else 0
+            res = await conn.execute(
+                text(
+                    """
+                    SELECT asset_id, user_id, thread_id, studio_type, direction,
+                           object_key, original_filename, mime_type, byte_size,
+                           sha256_hex, scan_status, provider_id, model_id,
+                           prompt_summary, expires_at, created_at, updated_at
+                    FROM app.media_assets
+                    WHERE user_id = CAST(:uid AS uuid)
+                      AND scan_status = 'clean'
+                      AND (CAST(:studio_type AS text) IS NULL OR studio_type = :studio_type)
+                      AND (CAST(:direction AS text) IS NULL OR direction = :direction)
+                    ORDER BY created_at DESC, asset_id DESC
+                    LIMIT :lim OFFSET :off
+                    """
+                ),
+                params,
+            )
+            return [self._row_to_asset(r) for r in res.fetchall()], total
+
     async def create_report(
         self,
         *,
@@ -483,6 +585,41 @@ class InMemoryMediaRepository:
             and a.expires_at <= cutoff
             and a.scan_status != "deleted"
         ]
+
+    async def list_all_expired_assets(
+        self,
+        *,
+        as_of: datetime | None = None,
+    ) -> list[MediaAssetRecord]:
+        cutoff = as_of or datetime.now(UTC)
+        return [
+            a
+            for a in self._assets.values()
+            if a.expires_at is not None and a.expires_at <= cutoff and a.scan_status != "deleted"
+        ]
+
+    async def list_assets(
+        self,
+        *,
+        user_id: str,
+        studio_type: str | None = None,
+        direction: str | None = None,
+        limit: int = 24,
+        offset: int = 0,
+    ) -> tuple[list[MediaAssetRecord], int]:
+        clamped_limit = max(1, min(limit, 100))
+        clamped_offset = max(0, offset)
+        filtered = [
+            a
+            for a in self._assets.values()
+            if a.user_id == user_id
+            and a.scan_status == "clean"
+            and (studio_type is None or a.studio_type == studio_type)
+            and (direction is None or a.direction == direction)
+        ]
+        filtered.sort(key=lambda r: (r.created_at, r.asset_id), reverse=True)
+        total = len(filtered)
+        return filtered[clamped_offset : clamped_offset + clamped_limit], total
 
     async def create_report(
         self,
