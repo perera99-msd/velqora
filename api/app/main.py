@@ -31,6 +31,7 @@ from .db.chat_repository import ChatRepository, InMemoryChatRepository, Postgres
 from .db.media_repository import InMemoryMediaRepository, MediaRepository, PostgresMediaRepository
 from .gateway.egress import EgressGuard
 from .gateway.executor import ChatGatewayExecutor
+from .gateway.multimodal import MultimodalStudioExecutor
 from .gateway.registry import get_provider_catalog_map
 from .gateway.router import (
     AutoRouter,
@@ -45,8 +46,12 @@ from .routes.health import router as health_router
 from .routes.keys import router as keys_router
 from .routes.media import router as media_router
 from .routes.models import router as models_router
+from .routes.studios_image import router as studios_image_router
+from .routes.studios_video import router as studios_video_router
+from .routes.studios_voice import router as studios_voice_router
 from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
 from .workers.clamav_scanner import InMemoryScanQueue, RedisScanQueue, ScanQueue
+from .workers.video_worker import InMemoryVideoJobStore, RedisVideoJobStore, VideoJobStore
 
 logger = logging.getLogger("velqora.api")
 
@@ -59,6 +64,7 @@ def create_app(
     media_repo: MediaRepository | None = None,
     r2_storage: R2StorageClient | None = None,
     scan_queue: ScanQueue | None = None,
+    video_job_store: VideoJobStore | None = None,
     turnstile: TurnstileVerifier | None = None,
     rate_limiter: AuthRateLimiter | None = None,
     email_provider: EmailProvider | None = None,
@@ -116,6 +122,7 @@ def create_app(
                 active_r2 = InMemoryR2StorageClient(bucket_name=active_cfg.r2_bucket_name)
 
         active_scan_queue = scan_queue
+        active_video_jobs = video_job_store
 
         active_limiter = rate_limiter
         active_challenges = challenge_store
@@ -148,6 +155,8 @@ def create_app(
                 )
             if active_scan_queue is None:
                 active_scan_queue = InMemoryScanQueue()
+            if active_video_jobs is None:
+                active_video_jobs = InMemoryVideoJobStore()
         if (
             active_limiter is None
             or active_challenges is None
@@ -155,6 +164,7 @@ def create_app(
             or active_chat_limiter is None
             or active_health_tracker is None
             or active_scan_queue is None
+            or active_video_jobs is None
         ):
             owned_redis = aioredis.from_url(active_cfg.redis_url, decode_responses=True)
             if active_limiter is None:
@@ -196,6 +206,8 @@ def create_app(
                 )
             if active_scan_queue is None:
                 active_scan_queue = RedisScanQueue(owned_redis)
+            if active_video_jobs is None:
+                active_video_jobs = RedisVideoJobStore(owned_redis)
 
         active_turnstile = turnstile
         if active_turnstile is None:
@@ -253,18 +265,30 @@ def create_app(
             max_attempts=active_cfg.chat_max_failover_attempts,
         )
 
+        multimodal_executor = MultimodalStudioExecutor(
+            cfg=active_cfg,
+            catalog=provider_catalog,
+            health_tracker=active_health_tracker,
+            broker=active_broker,
+            egress=egress_guard,
+            provider_transport=provider_transport,
+            max_attempts=max(3, active_cfg.chat_max_failover_attempts),
+        )
+
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
         application.state.chat_repo = active_chat_repo
         application.state.media_repo = active_media_repo
         application.state.r2_storage = active_r2
         application.state.scan_queue = active_scan_queue
+        application.state.video_job_store = active_video_jobs
         application.state.rate_limiter = active_limiter
         application.state.key_test_rate_limiter = active_key_test_limiter
         application.state.chat_rate_limiter = active_chat_limiter
         application.state.health_tracker = active_health_tracker
         application.state.provider_catalog = provider_catalog
         application.state.chat_executor = chat_executor
+        application.state.multimodal_executor = multimodal_executor
         application.state.turnstile = active_turnstile
         application.state.email_provider = active_email
         application.state.broker_client = active_broker
@@ -357,6 +381,9 @@ def create_app(
     application.include_router(models_router)
     application.include_router(conversations_router)
     application.include_router(media_router)
+    application.include_router(studios_image_router)
+    application.include_router(studios_voice_router)
+    application.include_router(studios_video_router)
     application.include_router(chat_router)
     return application
 
