@@ -1152,6 +1152,434 @@ paths:
               schema:
                 $ref: "#/components/schemas/AsyncJobStatus"
 
+  /v1/studios/image/enhance-prompt:
+    post:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Expand a short user prompt into a detailed visual prompt via healthy text LLM key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImagePromptEnhanceRequest"
+      responses:
+        "200":
+          description: Enhanced visual prompt
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImagePromptEnhanceResponse"
+        "403":
+          description: CSRF failure or onboarding gate incomplete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/studios/image/generate:
+    post:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Generate an image across image_gen providers and store in private R2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageGenerateRequest"
+      responses:
+        "201":
+          description: Image generated and stored in private R2
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioImageAssetItem"
+        "403":
+          description: Alibaba free-quota terms acknowledgment required or onboarding incomplete
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Incompatible non-image model or validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/studios/image/{asset_id}/variations:
+    post:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Generate a visual variation from an owned clean image asset
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImageVariationRequest"
+      responses:
+        "201":
+          description: Image variation generated and stored in private R2
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StudioImageAssetItem"
+        "404":
+          description: Source image asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Source asset is not a clean image or incompatible model selected
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/studios/image/gallery:
+    get:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Paginated tenant-isolated Image Studio gallery with fresh <= 900s signed URLs
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 24
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated generated image gallery for authenticated user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ImageGalleryResponse"
+
+  /v1/studios/voice/stt:
+    post:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Transcribe a clean uploaded audio asset via stt providers with optional LLM summary & action items
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceSttRequest"
+      responses:
+        "200":
+          description: Audio transcription with optional summary and action items
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceSttResponse"
+        "404":
+          description: Audio asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Audio asset is still pending ClamAV malware scan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Audio asset failed malware scan, is not audio, or model lacks stt capability
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/studios/voice/tts:
+    post:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Synthesize speech (English & Indic/multilingual voices) into MP3 or WAV in private R2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceTtsRequest"
+      responses:
+        "201":
+          description: Synthesized audio stored in private R2 with short-lived signed download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceTtsResponse"
+        "422":
+          description: Model lacks tts capability or invalid format/voice request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/studios/video/jobs:
+    post:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Submit an idempotent async Video Studio job or execute 4-Frame Storyboard Fallback
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Per-user idempotency token (required in header or body idempotency_key)
+          schema:
+            type: string
+            minLength: 4
+            maxLength: 128
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VideoStudioJobCreateRequest"
+      responses:
+        "200":
+          description: Existing idempotent job returned or immediate 4-frame Storyboard Fallback completed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoStudioJobResponse"
+        "202":
+          description: Async video generation job enqueued in Redis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoStudioJobResponse"
+        "403":
+          description: Alibaba Cloud free-quota terms acknowledgment required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Missing Idempotency-Key or incompatible manual model
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/studios/video/jobs/{job_id}:
+    get:
+      tags: ["Multimodal Studios (Zone 3)"]
+      summary: Poll tenant-isolated Video Studio job progress, signed video URL, or storyboard frames
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Current tenant-isolated Video Studio job status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VideoStudioJobResponse"
+        "404":
+          description: Job not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/upload:
+    post:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Validate upload magic bytes & size, store in private R2 quarantine, and enqueue ClamAV scan
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                thread_id:
+                  type: string
+                  format: uuid
+                studio_type:
+                  type: string
+                  enum: [upload, image, audio_stt, audio_tts, video, storyboard]
+                  default: upload
+      responses:
+        "202":
+          description: File accepted into private R2 quarantine; asynchronous ClamAV scan queued
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaAssetSummary"
+        "413":
+          description: File exceeds category byte size limit
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Magic-byte validation failed, MIME mismatch, or disallowed executable/script
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/{asset_id}:
+    get:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Retrieve tenant-scoped media asset metadata and ClamAV scan status
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Media asset metadata
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaAssetSummary"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Delete media object from private R2 storage and mark asset deleted
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Media asset deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [asset_id, deleted]
+                properties:
+                  asset_id:
+                    type: string
+                    format: uuid
+                  deleted:
+                    type: boolean
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/{asset_id}/download-url:
+    get:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Issue a short-lived (<= 900s) signed R2 download URL strictly for clean tenant-owned assets
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: expires_in
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 30
+            maximum: 900
+            default: 300
+      responses:
+        "200":
+          description: Short-lived signed R2 download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MediaSignedUrlResponse"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Asset is still in quarantine awaiting ClamAV scan completion
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "410":
+          description: Asset has been deleted or taken down
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Asset was flagged infected or failed malware scanning
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/media/{asset_id}/report:
+    post:
+      tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
+      summary: Submit a content moderation report and optionally trigger immediate R2 takedown
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContentReportCreateRequest"
+      responses:
+        "201":
+          description: Content report recorded (and object taken down when requested)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContentReportResponse"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/files/upload:
     post:
       summary: Validate file metadata & issue private R2 quarantine upload slot for ClamAV scan
@@ -2739,6 +3167,134 @@ components:
           items:
             $ref: "#/components/schemas/CatalogModelItem"
 
+    MediaAssetSummary:
+      type: object
+      required:
+        - asset_id
+        - studio_type
+        - direction
+        - original_filename
+        - mime_type
+        - byte_size
+        - sha256_hex
+        - scan_status
+        - created_at
+        - updated_at
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        studio_type:
+          type: string
+          enum: [upload, image, audio_stt, audio_tts, video, storyboard]
+        direction:
+          type: string
+          enum: [uploaded, generated]
+        original_filename:
+          type: string
+        mime_type:
+          type: string
+        byte_size:
+          type: integer
+        sha256_hex:
+          type: string
+        scan_status:
+          type: string
+          enum: [pending_scan, clean, infected, scan_failed, deleted]
+        provider_id:
+          type: ["string", "null"]
+        model_id:
+          type: ["string", "null"]
+        prompt_summary:
+          type: ["string", "null"]
+        expires_at:
+          type: ["string", "null"]
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    MediaSignedUrlResponse:
+      type: object
+      required:
+        - asset_id
+        - download_url
+        - expires_in_seconds
+        - expires_at
+        - mime_type
+        - original_filename
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        download_url:
+          type: string
+          format: uri
+        expires_in_seconds:
+          type: integer
+          minimum: 30
+          maximum: 900
+        expires_at:
+          type: string
+          format: date-time
+        mime_type:
+          type: string
+        original_filename:
+          type: string
+
+    ContentReportCreateRequest:
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          type: string
+          enum: [unsafe_content, copyright, harmful, other]
+        notes:
+          type: ["string", "null"]
+          maxLength: 1000
+        takedown_immediately:
+          type: boolean
+          default: true
+
+    ContentReportResponse:
+      type: object
+      required:
+        - report_id
+        - asset_id
+        - reason
+        - status
+        - taken_down
+        - created_at
+      properties:
+        report_id:
+          type: string
+          format: uuid
+        asset_id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          enum: [unsafe_content, copyright, harmful, other]
+        notes:
+          type: ["string", "null"]
+        status:
+          type: string
+          enum: [open, taken_down, dismissed]
+        taken_down:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type: ["string", "null"]
+          format: date-time
+
     ModelCatalogResponse:
       type: object
       required: [catalog_version, schema_version, providers, models]
@@ -2755,3 +3311,404 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/CatalogModelItem"
+
+    ImagePromptEnhanceRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        style_preset:
+          type: ["string", "null"]
+          maxLength: 64
+        aspect_ratio:
+          type: string
+          enum: ["1:1", "16:9", "9:16", "4:3"]
+          default: "1:1"
+
+    ImagePromptEnhanceResponse:
+      type: object
+      required: [original_prompt, enhanced_prompt, provider_id, model_id]
+      properties:
+        original_prompt:
+          type: string
+        enhanced_prompt:
+          type: string
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        velqora_meta:
+          type: ["object", "null"]
+
+    ImageGenerateRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        aspect_ratio:
+          type: string
+          enum: ["1:1", "16:9", "9:16", "4:3"]
+          default: "1:1"
+        style_preset:
+          type: ["string", "null"]
+          maxLength: 64
+        model_id:
+          type: string
+          default: "auto"
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        privacy_shield:
+          type: boolean
+          default: false
+        acknowledge_free_quota_terms:
+          type: boolean
+          default: false
+
+    ImageVariationRequest:
+      type: object
+      properties:
+        prompt:
+          type: ["string", "null"]
+          maxLength: 4000
+        aspect_ratio:
+          type: ["string", "null"]
+          enum: ["1:1", "16:9", "9:16", "4:3", null]
+        style_preset:
+          type: ["string", "null"]
+          maxLength: 64
+        model_id:
+          type: string
+          default: "auto"
+        privacy_shield:
+          type: boolean
+          default: false
+        acknowledge_free_quota_terms:
+          type: boolean
+          default: false
+
+    StudioImageAssetItem:
+      type: object
+      required:
+        - asset_id
+        - asset
+        - download_url
+        - expires_in_seconds
+        - expires_at
+        - aspect_ratio
+        - provider_id
+        - model_id
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        asset:
+          $ref: "#/components/schemas/MediaAssetSummary"
+        download_url:
+          type: string
+          format: uri
+        expires_in_seconds:
+          type: integer
+          minimum: 30
+          maximum: 900
+        expires_at:
+          type: string
+          format: date-time
+        aspect_ratio:
+          type: string
+        style_preset:
+          type: ["string", "null"]
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        velqora_meta:
+          type: ["object", "null"]
+
+    ImageGalleryResponse:
+      type: object
+      required: [items, total, limit, offset]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/StudioImageAssetItem"
+        total:
+          type: integer
+        limit:
+          type: integer
+        offset:
+          type: integer
+
+    VoiceSttRequest:
+      type: object
+      required: [asset_id]
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        language:
+          type: ["string", "null"]
+          maxLength: 32
+        summarize:
+          type: boolean
+          default: true
+        model_id:
+          type: string
+          default: "auto"
+        privacy_shield:
+          type: boolean
+          default: false
+
+    VoiceSttResponse:
+      type: object
+      required: [asset_id, transcript_asset_id, transcript, action_items, provider_id, model_id]
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        transcript_asset_id:
+          type: string
+          format: uuid
+        transcript:
+          type: string
+        summary:
+          type: ["string", "null"]
+        action_items:
+          type: array
+          items:
+            type: string
+        language:
+          type: ["string", "null"]
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        summary_provider_id:
+          type: ["string", "null"]
+        summary_model_id:
+          type: ["string", "null"]
+        velqora_meta:
+          type: ["object", "null"]
+
+    VoiceTtsRequest:
+      type: object
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 5000
+        voice_id:
+          type: string
+          default: "en-alloy"
+          maxLength: 64
+        format:
+          type: string
+          enum: ["mp3", "wav"]
+          default: "mp3"
+        model_id:
+          type: string
+          default: "auto"
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        privacy_shield:
+          type: boolean
+          default: false
+
+    VoiceTtsResponse:
+      type: object
+      required:
+        - asset_id
+        - asset
+        - download_url
+        - expires_in_seconds
+        - expires_at
+        - format
+        - voice_id
+        - provider_id
+        - model_id
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        asset:
+          $ref: "#/components/schemas/MediaAssetSummary"
+        download_url:
+          type: string
+          format: uri
+        expires_in_seconds:
+          type: integer
+          minimum: 30
+          maximum: 900
+        expires_at:
+          type: string
+          format: date-time
+        format:
+          type: string
+          enum: ["mp3", "wav"]
+        voice_id:
+          type: string
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        velqora_meta:
+          type: ["object", "null"]
+
+    VideoStudioJobCreateRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        aspect_ratio:
+          type: string
+          enum: ["16:9", "9:16", "1:1"]
+          default: "16:9"
+        duration_seconds:
+          type: integer
+          minimum: 3
+          maximum: 15
+          default: 5
+        model_id:
+          type: string
+          default: "auto"
+        mode:
+          type: string
+          enum: ["auto", "video", "storyboard"]
+          default: "auto"
+        fallback_to_storyboard:
+          type: boolean
+          default: true
+        idempotency_key:
+          type: ["string", "null"]
+          minLength: 4
+          maxLength: 128
+        max_duration_seconds:
+          type: integer
+          minimum: 5
+          maximum: 900
+          default: 300
+        allow_paid_escalation:
+          type: boolean
+          default: false
+        privacy_shield:
+          type: boolean
+          default: false
+        acknowledge_free_quota_terms:
+          type: boolean
+          default: false
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+
+    StoryboardFrameItem:
+      type: object
+      required:
+        - frame_index
+        - scene_description
+        - asset_id
+        - download_url
+        - expires_in_seconds
+        - provider_id
+        - model_id
+      properties:
+        frame_index:
+          type: integer
+          minimum: 1
+          maximum: 4
+        scene_description:
+          type: string
+        asset_id:
+          type: string
+          format: uuid
+        download_url:
+          type: string
+          format: uri
+        expires_in_seconds:
+          type: integer
+          minimum: 30
+          maximum: 900
+        provider_id:
+          type: string
+        model_id:
+          type: string
+
+    VideoStudioJobResponse:
+      type: object
+      required:
+        - job_id
+        - status
+        - mode
+        - progress_pct
+        - prompt_summary
+        - aspect_ratio
+        - retry_count
+        - max_retries
+        - max_duration_seconds
+        - frames
+        - created_at
+        - updated_at
+      properties:
+        job_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum: ["queued", "running", "succeeded", "failed", "timed_out"]
+        mode:
+          type: string
+          enum: ["video", "storyboard"]
+        progress_pct:
+          type: integer
+          minimum: 0
+          maximum: 100
+        prompt_summary:
+          type: string
+        aspect_ratio:
+          type: string
+        retry_count:
+          type: integer
+          minimum: 0
+        max_retries:
+          type: integer
+          minimum: 0
+        max_duration_seconds:
+          type: integer
+          minimum: 1
+        asset_id:
+          type: ["string", "null"]
+        download_url:
+          type: ["string", "null"]
+        expires_in_seconds:
+          type: ["integer", "null"]
+        frames:
+          type: array
+          items:
+            $ref: "#/components/schemas/StoryboardFrameItem"
+        provider_id:
+          type: ["string", "null"]
+        model_id:
+          type: ["string", "null"]
+        error_code:
+          type: ["string", "null"]
+        error_message:
+          type: ["string", "null"]
+        velqora_meta:
+          type: ["object", "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time

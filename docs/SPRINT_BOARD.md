@@ -71,13 +71,13 @@
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S4-01` | Track 1 | Private Cloudflare R2 storage (quarantine + expiring signed URLs + TTL cleanup) + ClamAV worker | `S1-03` | `Planned` |
-| `S4-02` | Track 2 | Image Studio backend (Cloudflare FLUX, Runware, Pollinations, BigModel, Agnes + Prompt Enhancer) | `S4-01`, `S2-05` | `Planned` |
-| `S4-03` | Track 2 | Voice Studio backend (Groq Whisper/Orpheus, Deepgram, AssemblyAI, Gradium, Sarvam STT/TTS) | `S4-01`, `S2-05` | `Planned` |
-| `S4-04` | Track 2 | Async Video Studio queue (idempotency keys, retries, timeouts, orphan sweeper, 4-frame Storyboard Fallback) | `S4-02` | `Planned` |
-| `S4-05` | Track 3 | Image Studio UI (aspect/style controls, gallery, Report/Takedown) & Voice Studio UI (waveform/MP3/WAV) | `S4-02`, `S4-03` | `Planned` |
-| `S4-06` | Track 3 | Video Studio UI (progress polling, player, Alibaba Free-Quota-Only modal, Storyboard Fallback view) | `S4-04` | `Planned` |
-| `S4-07` | Track 4 | Malware upload quarantine tests + video idempotency/orphan-sweeper contract tests | `S4-01`, `S4-04` | `Planned` |
+| `S4-01` | Track 1 | Private Cloudflare R2 storage (quarantine + expiring signed URLs + TTL cleanup) + ClamAV worker | `S1-03` | `Done` |
+| `S4-02` | Track 2 | Image Studio backend (Cloudflare FLUX, Runware, Pollinations, BigModel, Agnes + Prompt Enhancer) | `S4-01`, `S2-05` | `Done` |
+| `S4-03` | Track 2 | Voice Studio backend (Groq Whisper/Orpheus, Deepgram, AssemblyAI, Gradium, Sarvam STT/TTS) | `S4-01`, `S2-05` | `Done` |
+| `S4-04` | Track 2 | Async Video Studio queue (idempotency keys, retries, timeouts, orphan sweeper, 4-frame Storyboard Fallback) | `S4-02` | `Done` |
+| `S4-05` | Track 3 | Image Studio UI (aspect/style controls, gallery, Report/Takedown) & Voice Studio UI (waveform/MP3/WAV) | `S4-02`, `S4-03` | `Done` |
+| `S4-06` | Track 3 | Video Studio UI (progress polling, player, Alibaba Free-Quota-Only modal, Storyboard Fallback view) | `S4-04` | `Done` |
+| `S4-07` | Track 4 | Malware upload quarantine tests + video idempotency/orphan-sweeper contract tests | `S4-01`, `S4-04` | `Done` |
 
 ---
 

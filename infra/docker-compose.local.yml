@@ -122,6 +122,14 @@ services:
       MAILPIT_PORT: "1025"
       MOCK_PROVIDER_URL: http://mock-server:8090
       REGISTRY_DIR: /registry
+      R2_MODE: ${R2_MODE:-memory}
+      R2_ENDPOINT_URL: ${R2_ENDPOINT_URL:-}
+      R2_BUCKET_NAME: ${R2_BUCKET_NAME:-velqora-private-local}
+      R2_ACCESS_KEY_ID: ${R2_ACCESS_KEY_ID:-CHANGE_ME_LOCAL_ONLY}
+      R2_SECRET_ACCESS_KEY: ${R2_SECRET_ACCESS_KEY:-CHANGE_ME_LOCAL_ONLY}
+      CLAMAV_MODE: ${CLAMAV_MODE:-mock}
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
     volumes:
       - ../registry:/registry:ro
     depends_on:
@@ -163,6 +171,17 @@ services:
       PORT: "3001"
       NEXT_PUBLIC_APP_ORIGIN: http://localhost:3000
       NEXT_PUBLIC_ARTIFACT_ORIGIN: http://127.0.0.1:3001
+    networks:
+      - edge_net
+
+  clamav:
+    image: clamav/clamav:stable
+    container_name: velqora-clamav
+    # Trust Zone 5: isolated malware scanning daemon (opt-in via `--profile media`)
+    profiles:
+      - media
+    expose:
+      - "3310"
     networks:
       - edge_net
 

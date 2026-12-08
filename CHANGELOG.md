@@ -5,6 +5,27 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 4 (Part C)
+
+### Added
+- **Multimodal Studios Navigation & OpenAPI Client (`web/src/lib/studios.ts`, `web/src/components/studios/StudioNavTabs.tsx`, `web/src/app/workspace/studios/*`):** Added typed `StudiosApiClient` (cookie sessions + in-memory `X-CSRF-Token`, multipart `/v1/media/upload`, ClamAV scan polling, `Idempotency-Key` generation, and `/v1/studios/*` endpoints), accessible `StudioNavTabs` inside the unlocked `WorkspaceGate`, dedicated `/workspace/studios/image`, `/workspace/studios/voice`, and `/workspace/studios/video` routes, and direct deep-linking from General Chat `IntentRedirectionCard`.
+- **Image, Voice & Async Video Studio UIs + Content Takedown (`web/src/components/studios/`):** Implemented `ImageStudio` (Prompt Enhancer, aspect/style/model controls with disabled non-`image_gen` models, private R2 gallery, variations), `VoiceStudio` (ClamAV-polled STT upload with Transcript/Summary/Action Items + English/Indic multilingual TTS `mp3`/`wav`), `VideoStudio` (Alibaba Cloud Free-Quota Terms confirmation modal, async job progress polling with cancel/retry, video player, and 4-frame Storyboard Fallback grid), and `ReportTakedownModal` (`POST /v1/media/{asset_id}/report` immediate gallery/player removal).
+- **Multimodal Studios Vitest, `axe` & Playwright E2E Suites (`web/tests/unit/multimodal-studios.test.tsx`, `web/tests/e2e/multimodal-studios.spec.ts`):** Added component/state tests, light & dark WCAG 2.1 AA `axe-core` checks across all studios and modals, and end-to-end Playwright coverage verifying Image generation + Report/Takedown, clean Voice STT flow, 4-frame Video Storyboard Fallback, and zero key/token leaks in DOM or Web Storage.
+
+## [Unreleased] - Sprint 4 (Part B)
+
+### Added
+- **Multimodal Studio Executor & OpenAPI/Mock Contracts (`api/app/gateway/multimodal.py`, `docs/openapi/v1.yaml`, `mock-server/app/main.py`):** Added OpenAPI 3.1 contracts and deterministic `mock-server` provider/studio simulations (`429`/`503`/timeout, PNG/MP3/WAV/MP4) alongside `MultimodalStudioExecutor` enforcing strict `image_gen`, `stt`, `tts`, and `video_gen` capability routing, pre-socket `422 INCOMPATIBLE_MODEL` guardrails, the Alibaba Cloud Free-Quota Guard (`403 terms_acknowledgment_required`), `EgressGuard` transport, and ephemeral `SecretStr` key unwrapping.
+- **Image Studio & Voice Studio APIs (`api/app/routes/studios_image.py`, `api/app/routes/studios_voice.py`):** Implemented `POST /v1/studios/image/enhance-prompt`, `POST /v1/studios/image/generate`, `POST /v1/studios/image/{asset_id}/variations`, and tenant-isolated `GET /v1/studios/image/gallery` (`<= 900s` signed URLs), plus `POST /v1/studios/voice/stt` (blocking `pending_scan` with `409` and `infected` with `422` pre-R2, with optional LLM `summary` + `action_items`) and English/Indic multilingual `POST /v1/studios/voice/tts` (`mp3` | `wav`).
+- **Async Video Studio Queue, Orphan Sweeper & 4-Frame Storyboard Fallback (`api/app/routes/studios_video.py`, `api/app/workers/video_worker.py`):** Implemented Redis-backed `velqora:queue:video_jobs` (`RedisVideoJobStore` + `InMemoryVideoJobStore`) with `(user_id, idempotency_key)` deduplication, `VideoStudioWorker` (`queued` -> `running` -> `succeeded`/`failed` with bounded exponential retries `max_retries=2` and hard `max_duration_seconds` timeouts), automatic 4-frame Image Studio Storyboard Fallback when no `video_gen` key is configured, `sweep_orphaned_video_jobs`, `cleanup_expired_media_assets`, and security/contract pytest suites.
+
+## [Unreleased] - Sprint 4 (Part A)
+
+### Added
+- **Media Assets & Content Reports Schema (`20261205_0004`):** Added reversible Alembic migration creating `app.media_assets` (with TTL `expires_at` lifecycle index) and `app.content_reports`, enforcing `web_role` CRUD grants, explicit `broker_role` `REVOKE ALL`, and `FORCE ROW LEVEL SECURITY` on both tables; implemented `PostgresMediaRepository` and `InMemoryMediaRepository`.
+- **Private R2 Storage Client & Magic-Byte Validator (`api/app/storage/`):** Implemented `validate_upload_bytes` (magic-byte, extension, MIME, and 10/25/20 MB caps rejecting executables, SVG/HTML scripts in image slots, and MIME mismatches pre-R2) and `R2StorageClient` (`Boto3R2StorageClient` SigV4 + `InMemoryR2StorageClient`) with `quarantine/{user_id}/{asset_id}/...` -> `users/{user_id}/{asset_id}/...` promotion, `<= 900s` signed download URLs, and `purge_expired_assets`.
+- **Async Redis + ClamAV Quarantine Worker & Media Routes (`api/app/workers/clamav_scanner.py`, `api/app/routes/media.py`):** Added `velqora:queue:clamav_scan` worker (`ClamdTcpClient` `zINSTREAM` + EICAR-aware `MockClamAVClient`), OpenAPI 3.1 + `mock-server` synced endpoints (`POST /v1/media/upload`, `GET /v1/media/{asset_id}`, `GET /v1/media/{asset_id}/download-url`, `DELETE /v1/media/{asset_id}`, `POST /v1/media/{asset_id}/report`), opt-in `clamav` service under Compose `media` profile, `.env.example`, and quarantine/EICAR/RLS/contract test suites.
+
 ## [Unreleased] - Sprint 3 (Part C)
 
 ### Added

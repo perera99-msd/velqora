@@ -15,16 +15,19 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { ChatWorkspace } from "@/features/chat/chat-workspace";
+import { StudioNavTabs } from "@/components/studios/StudioNavTabs";
 import { HubPowerMeter } from "./hub-power-meter";
 
 export function WorkspaceGate({
   client = apiClient,
   initialKeys,
   skipInitialFetch = false,
+  children,
 }: {
   client?: VelqoraApiClient;
   initialKeys?: KeyMetadata[];
   skipInitialFetch?: boolean;
+  children?: React.ReactNode;
 }) {
   const [keys, setKeys] = React.useState<KeyMetadata[]>(initialKeys ?? []);
   const [loading, setLoading] = React.useState(!skipInitialFetch);
@@ -119,11 +122,14 @@ export function WorkspaceGate({
 
   return (
     <div data-testid="workspace-unlocked">
-      <ChatWorkspace
-        client={client}
-        keys={keys}
-        skipModelsFetch={skipInitialFetch}
-      />
+      <StudioNavTabs />
+      {children ?? (
+        <ChatWorkspace
+          client={client}
+          keys={keys}
+          skipModelsFetch={skipInitialFetch}
+        />
+      )}
     </div>
   );
 }
