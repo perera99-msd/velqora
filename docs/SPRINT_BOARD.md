@@ -98,8 +98,8 @@
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S6-01` | Track 2 | OpenAI-compatible Virtual Developer Gateway (`/v1/chat/completions` with scoped `vq_` keys) | `S2-07` | `Planned` |
-| `S6-02` | Track 2 | Tier 4 Paid Escalation adapters (Anthropic, OpenAI, DeepSeek Official, Paid Gemini/OpenRouter) | `S2-05` | `Planned` |
+| `S6-01` | Track 2 | OpenAI-compatible Virtual Developer Gateway (`/v1/chat/completions` & `/v1/models` with scoped `uah_...` keys) | `S2-07` | `Done` |
+| `S6-02` | Track 2 | Tier 3 & Tier 4 Zero-Burn Paid Escalation routing & `/v1/settings/routing` (Anthropic, OpenAI, DeepSeek Official, Paid Gemini/OpenRouter) | `S2-05` | `Done` |
 | `S6-03` | Track 1 | Scheduled Provider Canary (6–12h cron) + OpenTelemetry/Prometheus Internal Ops Dashboard & alerts | `S2-06` | `Planned` |
 | `S6-04` | Track 3 | User Quota & Health Dashboard + Public Provider Outage Status Page | `S6-03` | `Planned` |
 | `S6-05` | Track 4 | k6 SSE concurrent stream load/soak tests (`infra/k6/`) | `S3-01`, `S6-01` | `Planned` |
