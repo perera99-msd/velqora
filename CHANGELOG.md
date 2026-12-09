@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 5 (Part B)
+
+### Added
+- **Trust Zone 5 Ephemeral Data/Excel Sandbox (`infra/sandbox/Dockerfile`, `api/app/sandbox/`, `api/app/routes/agents_data.py`):** Added minimal non-root Python 3.12 sandbox container image (`pandas` + `openpyxl`, zero network tools), `ASTCodeValidator`, air-gapped `SandboxRunner` (hardened Docker/`--runtime=runsc` flags + restricted subprocess double with empty env, blocked sockets, read-only root FS, 15s hard timeout), CSV/XLSX `profile_tabular_asset`, and `POST /v1/agents/data/analyze` (ClamAV quarantine gate, 1-retry repair loop, chart specs, and private R2 `cleaned.xlsx` with `<= 900s` signed URL).
+- **3-Model Parallel Council / Consensus Agent (`api/app/gateway/council.py`, `api/app/routes/agents_council.py`):** Implemented `CouncilExecutor` and `POST /v1/agents/council/query` fanning out concurrently via `asyncio.gather` to up to 3 distinct healthy providers (`[Groq, Gemini, Z.ai]` preferred, never duplicating `provider_id`, rejecting `< 2` distinct providers with `422 insufficient_council_providers`), tolerating partial provider failures, and executing a 4th Judge synthesis call.
+- **OpenAPI 3.1 Contracts, Mock Stubs & Security Suites (`docs/openapi/v1.yaml`, `mock-server/app/main.py`, `tests/security/test_data_sandbox.py`, `tests/gateway/test_council_agent.py`):** Synced OpenAPI 3.1 contracts and mock routes, and added sandbox escape/AST/quarantine/cleaned.xlsx/tenant-isolation and Council parallel/partial-failure/diversity/secret-hygiene tests.
+
 ## [Unreleased] - Sprint 5 (Part A)
 
 ### Added

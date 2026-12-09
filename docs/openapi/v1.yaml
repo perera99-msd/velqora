@@ -1509,6 +1509,78 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  /v1/agents/data/analyze:
+    post:
+      tags: ["Data & Excel Analyst (Zone 3 / Zone 5)"]
+      summary: Profile a ClamAV-clean CSV/XLSX asset, execute AST-validated analysis in an air-gapped Zone 5 sandbox, and store cleaned.xlsx in private R2
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DataAnalyzeRequest"
+      responses:
+        "200":
+          description: Schema profile, summary metrics, chart specs, and signed cleaned.xlsx download URL
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DataAnalyzeResponse"
+        "403":
+          description: Onboarding gate incomplete or CSRF failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Asset not found or belongs to another tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Uploaded spreadsheet is still pending ClamAV malware scan
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Infected upload, unsupported format, or AST/sandbox execution error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/agents/council/query:
+    post:
+      tags: ["Council / Consensus Agent (Zone 3)"]
+      summary: Fan out a prompt concurrently to up to 3 distinct healthy providers followed by a 4th Judge synthesis
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CouncilQueryRequest"
+      responses:
+        "200":
+          description: Parallel panel responses and 4th Judge consensus synthesis
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CouncilQueryResponse"
+        "403":
+          description: Onboarding gate incomplete or CSRF failure
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Fewer than 2 distinct healthy providers available (insufficient_council_providers)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/media/upload:
     post:
       tags: ["Media Storage & Quarantine (Zone 3 / Zone 5)"]
@@ -3970,5 +4042,206 @@ components:
             $ref: "#/components/schemas/RagCitationItem"
         comparison_matrix:
           type: ["object", "null"]
+        routing_meta:
+          type: object
+
+    DataAnalyzeRequest:
+      type: object
+      required: [asset_id, prompt]
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 4000
+        thread_id:
+          type: ["string", "null"]
+          format: uuid
+        privacy_shield:
+          type: boolean
+          default: false
+        allow_paid_escalation:
+          type: boolean
+          default: false
+
+    DataColumnProfile:
+      type: object
+      required: [name, dtype, null_count, sample_values]
+      properties:
+        name:
+          type: string
+        dtype:
+          type: string
+        null_count:
+          type: integer
+          minimum: 0
+        sample_values:
+          type: array
+          items:
+            type: ["string", "number", "boolean", "null"]
+
+    DataSchemaProfile:
+      type: object
+      required: [filename, row_count, column_count, columns, sample_rows]
+      properties:
+        filename:
+          type: string
+        row_count:
+          type: integer
+          minimum: 0
+        column_count:
+          type: integer
+          minimum: 0
+        columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataColumnProfile"
+        sample_rows:
+          type: array
+          items:
+            type: object
+
+    DataChartSpec:
+      type: object
+      required: [chart_id, title, chart_type, x_key, y_keys, data]
+      properties:
+        chart_id:
+          type: string
+        title:
+          type: string
+        chart_type:
+          type: string
+          enum: [bar, line, area, pie]
+        x_key:
+          type: string
+        y_keys:
+          type: array
+          items:
+            type: string
+        data:
+          type: array
+          items:
+            type: object
+
+    DataAnalyzeResponse:
+      type: object
+      required:
+        - asset_id
+        - schema_profile
+        - summary
+        - charts
+        - cleaned_asset_id
+        - cleaned_download_url
+        - cleaned_expires_in_seconds
+        - execution_ms
+        - sandbox_backend
+        - routing_meta
+      properties:
+        asset_id:
+          type: string
+          format: uuid
+        schema_profile:
+          $ref: "#/components/schemas/DataSchemaProfile"
+        summary:
+          type: object
+        charts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DataChartSpec"
+        cleaned_asset_id:
+          type: string
+          format: uuid
+        cleaned_download_url:
+          type: string
+          format: uri
+        cleaned_expires_in_seconds:
+          type: integer
+          minimum: 30
+          maximum: 900
+        execution_ms:
+          type: integer
+          minimum: 0
+        sandbox_backend:
+          type: string
+        routing_meta:
+          type: object
+
+    CouncilQueryRequest:
+      type: object
+      required: [prompt]
+      properties:
+        prompt:
+          type: string
+          minLength: 1
+          maxLength: 8000
+        system_prompt:
+          type: ["string", "null"]
+          maxLength: 2000
+        privacy_shield:
+          type: boolean
+          default: false
+        allow_paid_escalation:
+          type: boolean
+          default: false
+        panel_size:
+          type: integer
+          minimum: 2
+          maximum: 3
+          default: 3
+
+    CouncilPanelResponseItem:
+      type: object
+      required: [slot, provider_id, model_id, status, latency_ms]
+      properties:
+        slot:
+          type: integer
+          minimum: 1
+          maximum: 3
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        status:
+          type: string
+          enum: [ok, error, timeout]
+        content:
+          type: ["string", "null"]
+        latency_ms:
+          type: integer
+          minimum: 0
+        error_message:
+          type: ["string", "null"]
+
+    CouncilJudgeResult:
+      type: object
+      required: [provider_id, model_id, synthesis, consensus_highlights, disagreements]
+      properties:
+        provider_id:
+          type: string
+        model_id:
+          type: string
+        synthesis:
+          type: string
+        consensus_highlights:
+          type: array
+          items:
+            type: string
+        disagreements:
+          type: array
+          items:
+            type: string
+
+    CouncilQueryResponse:
+      type: object
+      required: [responses, judge, routing_meta]
+      properties:
+        responses:
+          type: array
+          items:
+            $ref: "#/components/schemas/CouncilPanelResponseItem"
+        judge:
+          $ref: "#/components/schemas/CouncilJudgeResult"
         routing_meta:
           type: object

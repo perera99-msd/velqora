@@ -30,6 +30,7 @@ from .db.auth_repository import AuthRepository, InMemoryAuthRepository, Postgres
 from .db.chat_repository import ChatRepository, InMemoryChatRepository, PostgresChatRepository
 from .db.media_repository import InMemoryMediaRepository, MediaRepository, PostgresMediaRepository
 from .db.rag_repository import InMemoryRagRepository, PostgresRagRepository, RagRepository
+from .gateway.council import CouncilExecutor
 from .gateway.egress import EgressGuard
 from .gateway.executor import ChatGatewayExecutor
 from .gateway.multimodal import MultimodalStudioExecutor
@@ -41,6 +42,8 @@ from .gateway.router import (
     RedisProviderHealthTracker,
 )
 from .rag.embeddings import EmbeddingAndRerankExecutor
+from .routes.agents_council import router as agents_council_router
+from .routes.agents_data import router as agents_data_router
 from .routes.agents_research import router as agents_research_router
 from .routes.auth import router as auth_router
 from .routes.chat import router as chat_router
@@ -52,6 +55,7 @@ from .routes.models import router as models_router
 from .routes.studios_image import router as studios_image_router
 from .routes.studios_video import router as studios_video_router
 from .routes.studios_voice import router as studios_voice_router
+from .sandbox.runner import SandboxRunner
 from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
 from .workers.clamav_scanner import InMemoryScanQueue, RedisScanQueue, ScanQueue
 from .workers.video_worker import InMemoryVideoJobStore, RedisVideoJobStore, VideoJobStore
@@ -297,6 +301,18 @@ def create_app(
             provider_transport=provider_transport,
             max_attempts=max(3, active_cfg.chat_max_failover_attempts),
         )
+        sandbox_runner = SandboxRunner(
+            mode="subprocess" if active_cfg.app_env in {"local", "test"} else "auto",
+            timeout_seconds=15.0,
+        )
+        council_executor = CouncilExecutor(
+            cfg=active_cfg,
+            catalog=provider_catalog,
+            health_tracker=active_health_tracker,
+            broker=active_broker,
+            egress=egress_guard,
+            provider_transport=provider_transport,
+        )
 
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
@@ -304,6 +320,8 @@ def create_app(
         application.state.media_repo = active_media_repo
         application.state.rag_repo = active_rag_repo
         application.state.rag_embedder = rag_embedder
+        application.state.sandbox_runner = sandbox_runner
+        application.state.council_executor = council_executor
         application.state.r2_storage = active_r2
         application.state.scan_queue = active_scan_queue
         application.state.video_job_store = active_video_jobs
@@ -412,6 +430,8 @@ def create_app(
     application.include_router(studios_voice_router)
     application.include_router(studios_video_router)
     application.include_router(agents_research_router)
+    application.include_router(agents_data_router)
+    application.include_router(agents_council_router)
     application.include_router(chat_router)
     return application
 
