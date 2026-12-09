@@ -54,19 +54,17 @@ def upgrade() -> None:
         CREATE INDEX ix_rag_documents_user_created
             ON app.rag_documents (user_id, created_at DESC);
 
-        CREATE TABLE app.rag_chunks (
-            chunk_id UUID PRIMARY KEY,
-            document_id UUID NOT NULL REFERENCES app.rag_documents(document_id) ON DELETE CASCADE,
-            user_id UUID NOT NULL REFERENCES app.users(user_id) ON DELETE CASCADE,
-            chunk_index INT NOT NULL CHECK (chunk_index >= 0),
-            page_number INT NOT NULL CHECK (page_number >= 1),
-            section_heading VARCHAR(255) NULL,
-            content TEXT NOT NULL,
-            token_estimate INT NOT NULL CHECK (token_estimate >= 0),
-            embedding vector(768) NOT NULL,
-            metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
-            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-        );
+        ALTER TABLE app.rag_chunks
+            ADD COLUMN document_id UUID NOT NULL
+                REFERENCES app.rag_documents(document_id) ON DELETE CASCADE,
+            ADD COLUMN chunk_index INT NOT NULL CHECK (chunk_index >= 0),
+            ADD COLUMN page_number INT NOT NULL CHECK (page_number >= 1),
+            ADD COLUMN section_heading VARCHAR(255) NULL,
+            ADD COLUMN token_estimate INT NOT NULL CHECK (token_estimate >= 0),
+            ADD COLUMN embedding vector(768) NOT NULL,
+            ADD COLUMN metadata_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+            ADD CONSTRAINT fk_rag_chunks_user_id
+                FOREIGN KEY (user_id) REFERENCES app.users(user_id) ON DELETE CASCADE;
 
         CREATE INDEX ix_rag_chunks_user_doc_idx
             ON app.rag_chunks (user_id, document_id, chunk_index);
@@ -110,8 +108,27 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    """Cleanly roll back app.rag_chunks, app.rag_documents, indexes, and RLS policies."""
+    """Cleanly roll back app.rag_chunks extensions, app.rag_documents, indexes, and RLS policies."""
     op.execute("DROP POLICY IF EXISTS rag_chunks_rls_user ON app.rag_chunks;")
     op.execute("DROP POLICY IF EXISTS rag_documents_rls_user ON app.rag_documents;")
-    op.execute("DROP TABLE IF EXISTS app.rag_chunks;")
+
+    op.execute("ALTER TABLE app.rag_chunks NO FORCE ROW LEVEL SECURITY;")
+    op.execute("ALTER TABLE app.rag_chunks DISABLE ROW LEVEL SECURITY;")
+
+    op.execute("DROP INDEX IF EXISTS app.ix_rag_chunks_embedding_hnsw;")
+    op.execute("DROP INDEX IF EXISTS app.ix_rag_chunks_user_doc_idx;")
+    op.execute(
+        """
+        ALTER TABLE app.rag_chunks
+            DROP CONSTRAINT IF EXISTS fk_rag_chunks_user_id,
+            DROP COLUMN IF EXISTS metadata_json,
+            DROP COLUMN IF EXISTS embedding,
+            DROP COLUMN IF EXISTS token_estimate,
+            DROP COLUMN IF EXISTS section_heading,
+            DROP COLUMN IF EXISTS page_number,
+            DROP COLUMN IF EXISTS chunk_index,
+            DROP COLUMN IF EXISTS document_id;
+        """
+    )
+
     op.execute("DROP TABLE IF EXISTS app.rag_documents;")
