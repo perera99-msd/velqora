@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 5 (Part C)
+
+### Added
+- **Power Agents Navigation & OpenAPI Client (`web/src/lib/power-agents.ts`, `web/src/components/studios/StudioNavTabs.tsx`, `web/src/app/workspace/studios/{research,data,council}`):** Added typed `PowerAgentsApiClient` (cookie sessions + in-memory `X-CSRF-Token`, ClamAV scan polling, RAG document/query endpoints, Zone 5 Data Analyst endpoint, and 3-model parallel Council endpoint), accessible `StudioNavTabs` links, and General Chat `data_analysis`/`deep_research`/`council` inline delegation deep-linking.
+- **Deep Research, Data & Excel Analyst, and Council Studio UIs (`web/src/components/studios/`):** Implemented `DeepResearchStudio` (PDF/DOCX/TXT upload with ClamAV badges, document selection/deletion, interactive `[1]` page-citation pills + excerpt panel, and responsive Multi-Document Comparison Table), `DataAnalystStudio` (CSV/XLSX upload, schema column/null profile, Zone 5 execution badge, accessible chart renderer without `dangerouslySetInnerHTML`, and signed `cleaned.xlsx` download), and `CouncilStudio` (eligible provider count badge + `< 2` guidance banner, 4th Judge Synthesis card, and 3 responsive side-by-side/mobile-stacked panel cards tolerating partial provider failures).
+- **Power Agents Vitest, `axe` & Playwright E2E Suites (`web/tests/power-agents.test.tsx`, `web/tests/e2e/power-agents.spec.ts`):** Added component/state tests, light & dark WCAG 2.1 AA `axe-core` checks across all three Power Agent studios, and end-to-end Playwright coverage verifying PDF `[1]` page citations, CSV schema/chart/`cleaned.xlsx` analysis, 3-provider Council + Judge synthesis, and zero key/token leaks in DOM or Web Storage.
+
 ## [Unreleased] - Sprint 5 (Part B)
 
 ### Added
