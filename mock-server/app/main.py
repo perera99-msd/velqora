@@ -1759,3 +1759,116 @@ async def mock_rag_query(body: MockRagQueryRequest) -> JSONResponse:
             },
         },
     )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 5 Part B: Data & Excel Analyst + Council Agent Contract Stubs
+# ---------------------------------------------------------------------------
+class MockDataAnalyzeRequest(BaseModel):
+    asset_id: str
+    prompt: str
+
+
+class MockCouncilQueryRequest(BaseModel):
+    prompt: str
+    panel_size: int = 3
+
+
+@app.post("/v1/agents/data/analyze")
+async def mock_data_analyze(body: MockDataAnalyzeRequest) -> JSONResponse:
+    cleaned_id = str(uuid.uuid4())
+    return JSONResponse(
+        status_code=200,
+        content={
+            "asset_id": body.asset_id,
+            "schema_profile": {
+                "filename": "dataset.csv",
+                "row_count": 3,
+                "column_count": 2,
+                "columns": [
+                    {
+                        "name": "quarter",
+                        "dtype": "string",
+                        "null_count": 0,
+                        "sample_values": ["Q1", "Q2", "Q3"],
+                    },
+                    {
+                        "name": "revenue",
+                        "dtype": "number",
+                        "null_count": 0,
+                        "sample_values": [100.0, 145.0, 190.0],
+                    },
+                ],
+                "sample_rows": [{"quarter": "Q1", "revenue": 100.0}],
+            },
+            "summary": {"headline": "Mock tabular summary", "row_count": 3, "cleaned_rows": 3},
+            "charts": [
+                {
+                    "chart_id": "chart-1",
+                    "title": "revenue by quarter",
+                    "chart_type": "bar",
+                    "x_key": "quarter",
+                    "y_keys": ["revenue"],
+                    "data": [
+                        {"quarter": "Q1", "revenue": 100.0},
+                        {"quarter": "Q2", "revenue": 145.0},
+                    ],
+                }
+            ],
+            "cleaned_asset_id": cleaned_id,
+            "cleaned_download_url": (
+                f"https://r2.velqora.invalid/users/mock/{cleaned_id}/cleaned.xlsx?X-Amz-Expires=300"
+            ),
+            "cleaned_expires_in_seconds": 300,
+            "execution_ms": 42,
+            "sandbox_backend": "mock",
+            "routing_meta": {"provider_id": "groq", "model_id": "openai/gpt-oss-120b"},
+        },
+    )
+
+
+@app.post("/v1/agents/council/query")
+async def mock_council_query(body: MockCouncilQueryRequest) -> JSONResponse:
+    del body
+    return JSONResponse(
+        status_code=200,
+        content={
+            "responses": [
+                {
+                    "slot": 1,
+                    "provider_id": "groq",
+                    "model_id": "openai/gpt-oss-120b",
+                    "status": "ok",
+                    "content": "Groq panel analysis.",
+                    "latency_ms": 110,
+                    "error_message": None,
+                },
+                {
+                    "slot": 2,
+                    "provider_id": "google-ai-studio",
+                    "model_id": "gemini-3.8-flash",
+                    "status": "ok",
+                    "content": "Gemini panel analysis.",
+                    "latency_ms": 135,
+                    "error_message": None,
+                },
+                {
+                    "slot": 3,
+                    "provider_id": "zai",
+                    "model_id": "glm-4.7-flash",
+                    "status": "ok",
+                    "content": "Z.ai panel analysis.",
+                    "latency_ms": 160,
+                    "error_message": None,
+                },
+            ],
+            "judge": {
+                "provider_id": "google-ai-studio",
+                "model_id": "gemini-3.8-flash",
+                "synthesis": "Unified council consensus across all 3 models.",
+                "consensus_highlights": ["All 3 models agree on core recommendation."],
+                "disagreements": [],
+            },
+            "routing_meta": {"panel_count": 3, "successful_panel_count": 3},
+        },
+    )
