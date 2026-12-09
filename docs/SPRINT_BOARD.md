@@ -100,9 +100,9 @@
 | :--- | :---: | :--- | :--- | :---: |
 | `S6-01` | Track 2 | OpenAI-compatible Virtual Developer Gateway (`/v1/chat/completions` & `/v1/models` with scoped `uah_...` keys) | `S2-07` | `Done` |
 | `S6-02` | Track 2 | Tier 3 & Tier 4 Zero-Burn Paid Escalation routing & `/v1/settings/routing` (Anthropic, OpenAI, DeepSeek Official, Paid Gemini/OpenRouter) | `S2-05` | `Done` |
-| `S6-03` | Track 1 | Scheduled Provider Canary (6–12h cron) + OpenTelemetry/Prometheus Internal Ops Dashboard & alerts | `S2-06` | `Planned` |
-| `S6-04` | Track 3 | User Quota & Health Dashboard + Public Provider Outage Status Page | `S6-03` | `Planned` |
-| `S6-05` | Track 4 | k6 SSE concurrent stream load/soak tests (`infra/k6/`) | `S3-01`, `S6-01` | `Planned` |
+| `S6-03` | Track 1 | Scheduled Provider Canary (6–12h cron) + OpenTelemetry/Prometheus Internal Ops Dashboard & alerts | `S2-06` | `Done` |
+| `S6-04` | Track 3 | User Quota & Health Dashboard + Public Provider Outage Status Page (`/v1/quota/summary`, `/v1/status`) | `S6-03` | `Done` |
+| `S6-05` | Track 4 | Async pytest + k6 SSE concurrent stream load/soak tests (`tests/load/`) | `S3-01`, `S6-01` | `Done` |
 | `S6-06` | Track 1 | Neon PostgreSQL PITR + R2 backup restore drill (verifying `RPO <= 15m`, `RTO <= 2h`) | `S1-03`, `S4-01` | `Planned` |
 | `S6-07` | Track 4 | Full Playwright E2E + WCAG 2.1 AA suite across all 8 agents | `S5-05`, `S6-04` | `Planned` |
 

@@ -51,6 +51,170 @@ paths:
                     items:
                       $ref: "#/components/schemas/ProviderStatus"
 
+  /v1/status:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Public Hub status & per-provider/model health feed
+      security: []
+      responses:
+        "200":
+          description: Aggregated Hub status, provider/model health, and last canary timestamp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, providers, last_canary_at]
+                properties:
+                  status:
+                    type: string
+                    enum: [operational, degraded, outage]
+                  providers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderStatus"
+                  last_canary_at:
+                    type: ["string", "null"]
+                    format: date-time
+
+  /v1/quota/summary:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Authenticated user's own key health, cooldowns, tier breakdown, and Paid Escalation state
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      responses:
+        "200":
+          description: User's own quota and key health summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id, key_health, cooldown_timers, tier_breakdown, virtual_key_usage, paid_escalation]
+                properties:
+                  user_id:
+                    type: string
+                    format: uuid
+                  key_health:
+                    type: object
+                    properties:
+                      active_keys:
+                        type: integer
+                      revoked_keys:
+                        type: integer
+                      expiring_soon_keys:
+                        type: integer
+                  cooldown_timers:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        remaining_seconds:
+                          type: integer
+                        until:
+                          type: string
+                          format: date-time
+                  tier_breakdown:
+                    type: object
+                    properties:
+                      tier_1:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                      tier_2:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                      tier_3:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                      tier_4:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                  virtual_key_usage:
+                    type: object
+                    properties:
+                      total_virtual_keys:
+                        type: integer
+                      active_virtual_keys:
+                        type: integer
+                      requests_today:
+                        type: integer
+                  paid_escalation:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                      tier:
+                        type: string
+                      expires_at:
+                        type: ["string", "null"]
+                        format: date-time
+
+  /v1/ops/telemetry:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Ops/admin telemetry snapshot (requires ops/admin privileges)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      responses:
+        "200":
+          description: JSON telemetry snapshot for ops/admin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [metrics, timestamp]
+                properties:
+                  metrics:
+                    type: object
+                    additionalProperties: true
+                  timestamp:
+                    type: string
+                    format: date-time
+        "403":
+          description: Forbidden — standard users lack ops/admin privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /metrics:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Prometheus text-format metrics (requires ops/admin privileges)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      responses:
+        "200":
+          description: Prometheus text-format metrics exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+        "403":
+          description: Forbidden — standard users lack ops/admin privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/auth/signup:
     post:
       tags: ["Auth & Sessions (Zone 3)"]
@@ -2392,10 +2556,9 @@ components:
           type: string
         status:
           type: string
-          enum: [operational, degraded, outage]
+          enum: [operational, degraded, outage, deprecated]
         canary_latency_ms:
-          type: integer
-          nullable: true
+          type: ["integer", "null"]
 
     VaultKeySummary:
       type: object

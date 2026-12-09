@@ -80,13 +80,15 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         safe_path = redact_string(request.url.path)
         req_id = redact_string(request.headers.get("x-request-id", ""))
+        traceparent = redact_string(request.headers.get("traceparent", ""))
         self._logger.info(
-            "http_request method=%s path=%s status=%d latency_ms=%.2f request_id=%s",
+            "http_request method=%s path=%s status=%d latency_ms=%.2f request_id=%s traceparent=%s",
             request.method,
             safe_path,
             response.status_code,
             elapsed_ms,
             req_id,
+            traceparent,
         )
         return response
 

@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 6 (Part B)
+
+### Added
+- **Full-Stack Telemetry, W3C Trace Propagation & Redacted Alerting (`api/app/telemetry/`, `api/app/core/{logging,broker_client}.py`, `key-broker/app/core/logging.py`):** Implemented thread-safe `MetricsRegistry` (`velqora_ttft_ms`, `velqora_tokens_per_sec`, `velqora_failover_total`, `velqora_failover_rate`, `velqora_provider_429_total`, `velqora_key_broker_decrypt_total`, `velqora_active_sse_streams`), end-to-end `X-Request-Id` and W3C `traceparent` child-span propagation from `api/` into `key-broker/` and structured JSON logs, and secret/email-scrubbing `AlertDispatcher`.
+- **Quota, Ops RBAC & Scheduled Provider Canary (`api/app/workers/canary.py`, `api/app/routes/status.py`, `docs/openapi/v1.yaml`, `mock-server/app/main.py`):** Added `ProviderCanaryRunner` probing active registry models via `EgressGuard` (`410` -> `deprecated`, `429`/`5xx`/timeout -> `degraded`/`outage`, Redis + in-memory snapshot, Tier 1–2 alerts), public `GET /v1/status`, tenant-isolated `GET /v1/quota/summary`, and ops/admin-gated `GET /v1/ops/telemetry` and `GET /metrics` (`403` for standard users).
+- **Concurrent SSE Load & Soak Suite (`tests/load/test_sse_load_and_soak.py`, `tests/load/sse_soak.js`, `tests/gateway/test_{telemetry_and_quota,provider_canary}.py`):** Added 50+ concurrent SSE stream, slow-reader, abrupt mid-stream disconnect, `tracemalloc` bounded-memory failover, k6 soak script, canary deprecation/outage, and ops RBAC/secret-hygiene tests.
+
 ## [Unreleased] - Sprint 6 (Part A)
 
 ### Added

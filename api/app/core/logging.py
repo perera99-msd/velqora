@@ -14,6 +14,11 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import Response
 
+from ..telemetry.context import (
+    bind_request_trace_context,
+    extract_trace_context_from_headers,
+    reset_request_trace_context,
+)
 from .redaction import (
     REDACTED_PLACEHOLDER,
     redact_headers,
@@ -79,18 +84,28 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         request: Request,
         call_next: Callable[[Request], Awaitable[Response]],
     ) -> Response:
+        raw_req_id = request.headers.get("x-request-id", "")
+        mgr = extract_trace_context_from_headers(request.headers)
+        trace_ctx = mgr.to_context()
+        ctx_token = bind_request_trace_context(trace_ctx)
         started = time.perf_counter()
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        finally:
+            reset_request_trace_context(ctx_token)
         elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
         safe_path = redact_string(request.url.path)
-        req_id = redact_string(request.headers.get("x-request-id", ""))
+        req_id = redact_string(raw_req_id) if raw_req_id else (trace_ctx.request_id or "")
+        response.headers["X-Request-Id"] = req_id
+        response.headers["traceparent"] = trace_ctx.to_traceparent()
         self._logger.info(
-            "http_request method=%s path=%s status=%d latency_ms=%.2f request_id=%s",
+            "http_request method=%s path=%s status=%d latency_ms=%.2f request_id=%s trace_id=%s",
             request.method,
             safe_path,
             response.status_code,
             elapsed_ms,
             req_id,
+            trace_ctx.trace_id,
         )
         return response
 

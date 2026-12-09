@@ -62,12 +62,15 @@ from .routes.health import router as health_router
 from .routes.keys import router as keys_router
 from .routes.media import router as media_router
 from .routes.models import router as models_router
+from .routes.status import router as status_router
 from .routes.studios_image import router as studios_image_router
 from .routes.studios_video import router as studios_video_router
 from .routes.studios_voice import router as studios_voice_router
 from .routes.virtual_keys import router as virtual_keys_router
 from .sandbox.runner import SandboxRunner
 from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
+from .telemetry import AlertDispatcher
+from .workers.canary import ProviderCanaryRunner
 from .workers.clamav_scanner import InMemoryScanQueue, RedisScanQueue, ScanQueue
 from .workers.video_worker import InMemoryVideoJobStore, RedisVideoJobStore, VideoJobStore
 
@@ -341,8 +344,24 @@ def create_app(
             egress=egress_guard,
             provider_transport=provider_transport,
         )
+        alert_dispatcher = AlertDispatcher(
+            webhook_url=active_cfg.ops_alert_webhook_url or None,
+            email_provider=active_email,
+            alert_email_to=active_cfg.ops_alert_email_to or None,
+        )
+        canary_runner = ProviderCanaryRunner(
+            cfg=active_cfg,
+            egress=egress_guard,
+            redis_client=owned_redis,
+            alert_dispatcher=alert_dispatcher,
+            registry_dir=active_cfg.registry_dir,
+            transport=provider_transport,
+        )
 
         application.state.cfg = active_cfg
+        application.state.egress = egress_guard
+        application.state.alert_dispatcher = alert_dispatcher
+        application.state.canary_runner = canary_runner
         application.state.auth_repo = active_repo
         application.state.chat_repo = active_chat_repo
         application.state.media_repo = active_media_repo
@@ -380,6 +399,7 @@ def create_app(
         try:
             yield
         finally:
+            await canary_runner.close()
             if owned_redis is not None:
                 await owned_redis.aclose()
             if owned_repo is not None:
@@ -466,6 +486,7 @@ def create_app(
     application.include_router(agents_council_router)
     application.include_router(virtual_keys_router)
     application.include_router(chat_router)
+    application.include_router(status_router)
     return application
 
 

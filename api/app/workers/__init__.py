@@ -1,5 +1,6 @@
 """Asynchronous background workers for Trust Zone 5 scanning & cleanup."""
 
+from .canary import ProviderCanaryRunner
 from .clamav_scanner import (
     CLAMAV_QUEUE_KEY,
     EICAR_TEST_SIGNATURE,
@@ -24,6 +25,7 @@ __all__ = [
     "EICAR_TEST_SIGNATURE",
     "InMemoryScanQueue",
     "MockClamAVClient",
+    "ProviderCanaryRunner",
     "RedisScanQueue",
     "ScanQueue",
 ]
