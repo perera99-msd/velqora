@@ -49,6 +49,49 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "velqora-mock-server", "version": "0.1.0-sprint0"}
 
 
+# ---------------------------------------------------------------------------
+# Canary probe endpoints — used by ProviderCanaryRunner for synthetic health checks.
+# These return deterministic status codes based on the X-Mock-Canary-Scenario header
+# so tests can simulate 410 (deprecated), 429/5xx/timeout (degraded/outage).
+# ---------------------------------------------------------------------------
+
+
+@app.get("/v1/canary/probe")
+async def canary_probe(
+    x_mock_canary_scenario: str | None = Header(default=None),
+    x_mock_delay_ms: int = Header(default=600),
+) -> Response:
+    """Synthetic health probe for canary worker.
+
+    Scenarios:
+      - mock-ok          → 200 (operational)
+      - mock-410         → 410 (model deprecated)
+      - mock-429         → 429 (rate limited → degraded)
+      - mock-503         → 503 (unavailable → degraded/outage)
+      - mock-timeout     → exceeds probe timeout (timeout → degraded/outage)
+    """
+    if x_mock_canary_scenario == "mock-410":
+        return JSONResponse(
+            status_code=410,
+            content={"error": {"code": "model_not_found", "message": "Model deprecated."}},
+        )
+    if x_mock_canary_scenario == "mock-429":
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "60"},
+            content={"error": {"code": "rate_limit", "message": "Simulated 429 rate limit."}},
+        )
+    if x_mock_canary_scenario == "mock-503":
+        return JSONResponse(
+            status_code=503,
+            content={"error": {"code": "provider_unavailable", "message": "Simulated 503 outage."}},
+        )
+    if x_mock_canary_scenario == "mock-timeout":
+        await asyncio.sleep(max(0.05, x_mock_delay_ms / 1000.0))
+        return JSONResponse(status_code=200, content={"status": "ok"})
+    return JSONResponse(status_code=200, content={"status": "ok", "service": "velqora-mock-server"})
+
+
 @app.get("/v1/models", response_model=None)
 async def list_models(
     x_mock_scenario: str | None = Header(default=None),
