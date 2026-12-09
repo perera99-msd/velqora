@@ -94,7 +94,7 @@
 
 ---
 
-## Sprint 6 — Virtual Gateway, Tier 3/4 Keys, Ops & Reliability
+## Sprint 6 — Virtual Gateway, Tier 3/4 Keys, Ops & Reliability — Complete
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
@@ -103,8 +103,8 @@
 | `S6-03` | Track 1 | Scheduled Provider Canary (6–12h cron) + OpenTelemetry/Prometheus Internal Ops Dashboard & alerts | `S2-06` | `Done` |
 | `S6-04` | Track 3 | User Quota & Health Dashboard + Public Provider Outage Status Page (`/v1/quota/summary`, `/v1/status`) | `S6-03` | `Done` |
 | `S6-05` | Track 4 | Async pytest + k6 SSE concurrent stream load/soak tests (`tests/load/`) | `S3-01`, `S6-01` | `Done` |
-| `S6-06` | Track 1 | Neon PostgreSQL PITR + R2 backup restore drill (verifying `RPO <= 15m`, `RTO <= 2h`) | `S1-03`, `S4-01` | `Planned` |
-| `S6-07` | Track 4 | Full Playwright E2E + WCAG 2.1 AA suite across all 8 agents | `S5-05`, `S6-04` | `Planned` |
+| `S6-06` | Track 1 | Neon PostgreSQL PITR + R2 backup restore drill (verifying `RPO <= 15m`, `RTO <= 2h`) | `S1-03`, `S4-01` | `Done` |
+| `S6-07` | Track 4 | Full Playwright E2E + WCAG 2.1 AA suite across all 8 agents | `S5-05`, `S6-04` | `Done` |
 
 ---
 

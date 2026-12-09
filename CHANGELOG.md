@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 6 (Part C)
+
+### Added
+- **Platform operations client and workspace views (`web/src/lib/platform-ops.ts`, `web/src/components/settings/`, `web/src/components/status/`, `web/src/components/ops/`):** Added OpenAPI-typed virtual key, quota, routing preference, provider status, and ops telemetry client methods; developer key create/list/revoke with one-time token reveal and existing step-up re-auth flow; quota and paid escalation controls; public status page and dismissible workspace incident notice; and an ops telemetry dashboard with explicit 403 state.
+- **Developer key integration details:** Added optional allowlists for the eight agent modes and copy-ready OpenAI SDK, curl, and VS Code/CLI base URL examples to the one-time reveal.
+- **Sprint 6 dashboard coverage (`web/tests/sprint6-dashboards.test.tsx`, `web/tests/e2e/sprint6-platform.spec.ts`):** Added component/state tests for token reveal and cleanup, cooldown and paid escalation, provider status and ops access, light/dark axe checks, and a browser flow for key setup, re-authentication, revocation, quota settings, and status.
+
 ## [Unreleased] - Sprint 6 (Part B)
 
 ### Added
