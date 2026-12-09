@@ -3,15 +3,20 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { KeyRound, LayoutGrid, LogOut, Shield, UserCheck } from "lucide-react";
+import { Activity, KeyRound, LayoutGrid, LogOut, Shield, UserCheck, Wrench } from "lucide-react";
 import { apiClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { ThemeToggleButton } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
+import { ProviderStatusBanner } from "@/components/status/ProviderStatusBanner";
 
 const NAV_ITEMS = [
   { href: "/onboarding", label: "Key Onboarding", icon: KeyRound },
   { href: "/workspace", label: "Workspace", icon: LayoutGrid },
+  { href: "/workspace/developer-keys", label: "Developer keys", icon: KeyRound },
+  { href: "/workspace/quota", label: "Quota", icon: Activity },
+  { href: "/workspace/ops", label: "Ops", icon: Wrench },
+  { href: "/status", label: "Status", icon: Activity },
   { href: "/settings/security", label: "Security & MFA", icon: Shield },
   { href: "/auth/login", label: "Sign In", icon: UserCheck },
 ] as const;
@@ -94,6 +99,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <main id="main-content" className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        {pathname?.startsWith("/workspace") && <ProviderStatusBanner />}
         {children}
       </main>
     </div>
