@@ -51,6 +51,170 @@ paths:
                     items:
                       $ref: "#/components/schemas/ProviderStatus"
 
+  /v1/status:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Public Hub status & per-provider/model health feed
+      security: []
+      responses:
+        "200":
+          description: Aggregated Hub status, provider/model health, and last canary timestamp
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status, providers, last_canary_at]
+                properties:
+                  status:
+                    type: string
+                    enum: [operational, degraded, outage]
+                  providers:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/ProviderStatus"
+                  last_canary_at:
+                    type: ["string", "null"]
+                    format: date-time
+
+  /v1/quota/summary:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Authenticated user's own key health, cooldowns, tier breakdown, and Paid Escalation state
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      responses:
+        "200":
+          description: User's own quota and key health summary
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [user_id, key_health, cooldown_timers, tier_breakdown, virtual_key_usage, paid_escalation]
+                properties:
+                  user_id:
+                    type: string
+                    format: uuid
+                  key_health:
+                    type: object
+                    properties:
+                      active_keys:
+                        type: integer
+                      revoked_keys:
+                        type: integer
+                      expiring_soon_keys:
+                        type: integer
+                  cooldown_timers:
+                    type: object
+                    additionalProperties:
+                      type: object
+                      properties:
+                        remaining_seconds:
+                          type: integer
+                        until:
+                          type: string
+                          format: date-time
+                  tier_breakdown:
+                    type: object
+                    properties:
+                      tier_1:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                      tier_2:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                      tier_3:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                      tier_4:
+                        type: object
+                        properties:
+                          keys:
+                            type: integer
+                          requests_remaining:
+                            type: integer
+                  virtual_key_usage:
+                    type: object
+                    properties:
+                      total_virtual_keys:
+                        type: integer
+                      active_virtual_keys:
+                        type: integer
+                      requests_today:
+                        type: integer
+                  paid_escalation:
+                    type: object
+                    properties:
+                      enabled:
+                        type: boolean
+                      tier:
+                        type: string
+                      expires_at:
+                        type: ["string", "null"]
+                        format: date-time
+
+  /v1/ops/telemetry:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Ops/admin telemetry snapshot (requires ops/admin privileges)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      responses:
+        "200":
+          description: JSON telemetry snapshot for ops/admin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [metrics, timestamp]
+                properties:
+                  metrics:
+                    type: object
+                    additionalProperties: true
+                  timestamp:
+                    type: string
+                    format: date-time
+        "403":
+          description: Forbidden — standard users lack ops/admin privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /metrics:
+    get:
+      tags: ["Ops & Telemetry (Zone 3)"]
+      summary: Prometheus text-format metrics (requires ops/admin privileges)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      responses:
+        "200":
+          description: Prometheus text-format metrics exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+        "403":
+          description: Forbidden — standard users lack ops/admin privileges
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   /v1/auth/signup:
     post:
       tags: ["Auth & Sessions (Zone 3)"]
@@ -682,7 +846,11 @@ paths:
   /v1/models:
     get:
       tags: ["Model Registry & Catalog (Zone 3)"]
-      summary: Retrieve validated model and provider catalog with optional user key availability flags
+      summary: Retrieve validated model and provider catalog with optional session or Virtual API Key (uah_...) auth
+      security:
+        - {}
+        - SessionCookie: []
+        - VirtualGatewayBearer: []
       responses:
         "200":
           description: Validated provider and model catalog enriched with user key availability
@@ -690,6 +858,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ModelCatalogResponse"
+        "401":
+          description: Invalid, revoked, or expired Virtual API Key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: Virtual API Key lacks required models.read scope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: Virtual API Key per-minute rate limit exceeded
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
   /v1/registry/models:
     get:
@@ -1792,7 +1978,7 @@ paths:
   /v1/chat/completions:
     post:
       tags: ["Chat & Routing Gateway (Zone 3)"]
-      summary: Auto-routed streaming/non-streaming BYOK Chat Completions Gateway (and Virtual vq_ Gateway)
+      summary: Auto-routed streaming/non-streaming BYOK Chat Completions Gateway (Session or Virtual uah_... Key)
       security:
         - SessionCookie: []
           CsrfHeader: []
@@ -2126,6 +2312,156 @@ paths:
               schema:
                 $ref: "#/components/schemas/InternalErrorResponse"
 
+  /v1/virtual-keys:
+    get:
+      tags: ["Virtual Gateway Keys (Zone 3)"]
+      summary: List user's Hub Virtual API Keys (metadata only; never returns raw tokens or hashes)
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: User's virtual API keys
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VirtualKeyListResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: ["Virtual Gateway Keys (Zone 3)"]
+      summary: Mint a new scoped Hub Virtual API Key (uah_...); returns raw token once (requires step-up re-auth)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VirtualKeyCreateRequest"
+      responses:
+        "201":
+          description: Virtual API key minted (secret shown once)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VirtualKeyCreateResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: MFA required, CSRF invalid, or step-up re-auth grant missing/expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "422":
+          description: Invalid scopes, agent modes, rpm_limit, or expiration
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/virtual-keys/{virtual_key_id}:
+    delete:
+      tags: ["Virtual Gateway Keys (Zone 3)"]
+      summary: Revoke a Hub Virtual API Key immediately (requires step-up re-auth; 404 cross-tenant)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+          ReauthHeader: []
+      parameters:
+        - name: virtual_key_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: Virtual API key revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VirtualKeyRevokeResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: MFA required, CSRF invalid, or step-up re-auth grant missing/expired
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: Virtual API key not found for current user
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /v1/settings/routing:
+    get:
+      tags: ["Routing Settings (Zone 3)"]
+      summary: Retrieve user routing preferences (Zero-Burn Paid Escalation and Privacy Shield defaults)
+      security:
+        - SessionCookie: []
+      responses:
+        "200":
+          description: User routing preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingSettingsResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    patch:
+      tags: ["Routing Settings (Zone 3)"]
+      summary: Update user routing preferences (explicit opt-in for Tier 4 Paid Escalation and Privacy Shield)
+      security:
+        - SessionCookie: []
+          CsrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RoutingSettingsPatchRequest"
+      responses:
+        "200":
+          description: Updated user routing preferences
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingSettingsResponse"
+        "401":
+          description: Authentication required
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: MFA required or CSRF invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
 components:
   securitySchemes:
     SessionCookie:
@@ -2147,7 +2483,7 @@ components:
     VirtualGatewayBearer:
       type: http
       scheme: bearer
-      bearerFormat: vq_<scoped-token>
+      bearerFormat: uah_<scoped-token>
     InternalServiceBearer:
       type: http
       scheme: bearer
@@ -2220,10 +2556,9 @@ components:
           type: string
         status:
           type: string
-          enum: [operational, degraded, outage]
+          enum: [operational, degraded, outage, deprecated]
         canary_latency_ms:
-          type: integer
-          nullable: true
+          type: ["integer", "null"]
 
     VaultKeySummary:
       type: object
@@ -3024,6 +3359,8 @@ components:
         failover_count:
           type: integer
         recovered_midstream:
+          type: boolean
+        paid_escalation:
           type: boolean
         failover_events:
           type: array
@@ -4245,3 +4582,153 @@ components:
           $ref: "#/components/schemas/CouncilJudgeResult"
         routing_meta:
           type: object
+
+    VirtualKeyCreateRequest:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        scopes:
+          type: array
+          items:
+            type: string
+            enum: [chat.completions, models.read]
+          default: [chat.completions, models.read]
+        allowed_agent_modes:
+          type: ["array", "null"]
+          items:
+            type: string
+        rpm_limit:
+          type: integer
+          minimum: 1
+          maximum: 6000
+          default: 60
+        expires_in_days:
+          type: ["integer", "null"]
+          minimum: 1
+          maximum: 365
+        expires_at:
+          type: ["string", "null"]
+          format: date-time
+
+    VirtualKeySummary:
+      type: object
+      required:
+        [virtual_key_id, name, key_prefix, scopes, rpm_limit, status, created_at]
+      properties:
+        virtual_key_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        key_prefix:
+          type: string
+        scopes:
+          type: array
+          items:
+            type: string
+        allowed_agent_modes:
+          type: ["array", "null"]
+          items:
+            type: string
+        rpm_limit:
+          type: integer
+        expires_at:
+          type: ["string", "null"]
+          format: date-time
+        last_used_at:
+          type: ["string", "null"]
+          format: date-time
+        revoked_at:
+          type: ["string", "null"]
+          format: date-time
+        status:
+          type: string
+          enum: [active, revoked, expired]
+        created_at:
+          type: string
+          format: date-time
+
+    VirtualKeyCreateResponse:
+      type: object
+      required:
+        [virtual_key_id, name, key_prefix, token, secret_shown_once, scopes, rpm_limit, status, created_at]
+      properties:
+        virtual_key_id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        key_prefix:
+          type: string
+        token:
+          type: string
+          description: Full uah_... virtual API key token displayed strictly once on creation
+        secret_shown_once:
+          type: boolean
+          const: true
+        scopes:
+          type: array
+          items:
+            type: string
+        allowed_agent_modes:
+          type: ["array", "null"]
+          items:
+            type: string
+        rpm_limit:
+          type: integer
+        expires_at:
+          type: ["string", "null"]
+          format: date-time
+        status:
+          type: string
+          enum: [active]
+        created_at:
+          type: string
+          format: date-time
+
+    VirtualKeyListResponse:
+      type: object
+      required: [virtual_keys]
+      properties:
+        virtual_keys:
+          type: array
+          items:
+            $ref: "#/components/schemas/VirtualKeySummary"
+
+    VirtualKeyRevokeResponse:
+      type: object
+      required: [virtual_key_id, status, revoked_at]
+      properties:
+        virtual_key_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          const: revoked
+        revoked_at:
+          type: string
+          format: date-time
+
+    RoutingSettingsResponse:
+      type: object
+      required: [allow_paid_escalation, privacy_shield, updated_at]
+      properties:
+        allow_paid_escalation:
+          type: boolean
+        privacy_shield:
+          type: boolean
+        updated_at:
+          type: string
+          format: date-time
+
+    RoutingSettingsPatchRequest:
+      type: object
+      properties:
+        allow_paid_escalation:
+          type: boolean
+        privacy_shield:
+          type: boolean

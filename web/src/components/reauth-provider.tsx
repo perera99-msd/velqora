@@ -139,8 +139,8 @@ export function ReauthProvider({
             <DialogTitle>Confirm your identity</DialogTitle>
           </div>
           <DialogDescription id="reauth-modal-desc">
-            Step-up verification is required before modifying or deleting Key
-            Vault credentials. Once verified, your action will retry
+            Step-up verification is required before creating, modifying, or
+            deleting protected credentials. Once verified, your action will retry
             automatically.
           </DialogDescription>
 

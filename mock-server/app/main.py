@@ -49,6 +49,49 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "service": "velqora-mock-server", "version": "0.1.0-sprint0"}
 
 
+# ---------------------------------------------------------------------------
+# Canary probe endpoints — used by ProviderCanaryRunner for synthetic health checks.
+# These return deterministic status codes based on the X-Mock-Canary-Scenario header
+# so tests can simulate 410 (deprecated), 429/5xx/timeout (degraded/outage).
+# ---------------------------------------------------------------------------
+
+
+@app.get("/v1/canary/probe")
+async def canary_probe(
+    x_mock_canary_scenario: str | None = Header(default=None),
+    x_mock_delay_ms: int = Header(default=600),
+) -> Response:
+    """Synthetic health probe for canary worker.
+
+    Scenarios:
+      - mock-ok          → 200 (operational)
+      - mock-410         → 410 (model deprecated)
+      - mock-429         → 429 (rate limited → degraded)
+      - mock-503         → 503 (unavailable → degraded/outage)
+      - mock-timeout     → exceeds probe timeout (timeout → degraded/outage)
+    """
+    if x_mock_canary_scenario == "mock-410":
+        return JSONResponse(
+            status_code=410,
+            content={"error": {"code": "model_not_found", "message": "Model deprecated."}},
+        )
+    if x_mock_canary_scenario == "mock-429":
+        return JSONResponse(
+            status_code=429,
+            headers={"Retry-After": "60"},
+            content={"error": {"code": "rate_limit", "message": "Simulated 429 rate limit."}},
+        )
+    if x_mock_canary_scenario == "mock-503":
+        return JSONResponse(
+            status_code=503,
+            content={"error": {"code": "provider_unavailable", "message": "Simulated 503 outage."}},
+        )
+    if x_mock_canary_scenario == "mock-timeout":
+        await asyncio.sleep(max(0.05, x_mock_delay_ms / 1000.0))
+        return JSONResponse(status_code=200, content={"status": "ok"})
+    return JSONResponse(status_code=200, content={"status": "ok", "service": "velqora-mock-server"})
+
+
 @app.get("/v1/models", response_model=None)
 async def list_models(
     x_mock_scenario: str | None = Header(default=None),
@@ -1870,5 +1913,110 @@ async def mock_council_query(body: MockCouncilQueryRequest) -> JSONResponse:
                 "disagreements": [],
             },
             "routing_meta": {"panel_count": 3, "successful_panel_count": 3},
+        },
+    )
+
+
+class MockVirtualKeyCreateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    scopes: list[str] = Field(default_factory=lambda: ["chat.completions", "models.read"])
+    allowed_agent_modes: list[str] | None = None
+    rpm_limit: int = Field(default=60, ge=1, le=6000)
+    expires_in_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class MockRoutingSettingsPatchRequest(BaseModel):
+    allow_paid_escalation: bool | None = None
+    privacy_shield: bool | None = None
+
+
+_MOCK_ROUTING_PREFS: dict[str, bool] = {
+    "allow_paid_escalation": False,
+    "privacy_shield": False,
+}
+
+
+@app.get("/v1/virtual-keys")
+async def mock_list_virtual_keys() -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "virtual_keys": [
+                {
+                    "virtual_key_id": "00000000-0000-4000-8000-000000000001",
+                    "name": "Local CLI Key",
+                    "key_prefix": "uah_mock01",
+                    "scopes": ["chat.completions", "models.read"],
+                    "allowed_agent_modes": None,
+                    "rpm_limit": 60,
+                    "expires_at": None,
+                    "last_used_at": None,
+                    "revoked_at": None,
+                    "status": "active",
+                    "created_at": "2026-12-09T00:00:00Z",
+                }
+            ]
+        },
+    )
+
+
+@app.post("/v1/virtual-keys")
+async def mock_create_virtual_key(body: MockVirtualKeyCreateRequest) -> JSONResponse:
+    vk_id = str(uuid.uuid4())
+    raw_token = f"uah_mock_{uuid.uuid4().hex}"
+    return JSONResponse(
+        status_code=201,
+        content={
+            "virtual_key_id": vk_id,
+            "name": body.name,
+            "key_prefix": raw_token[:10],
+            "token": raw_token,
+            "secret_shown_once": True,
+            "scopes": body.scopes,
+            "allowed_agent_modes": body.allowed_agent_modes,
+            "rpm_limit": body.rpm_limit,
+            "expires_at": None,
+            "status": "active",
+            "created_at": "2026-12-09T00:00:00Z",
+        },
+    )
+
+
+@app.delete("/v1/virtual-keys/{virtual_key_id}")
+async def mock_revoke_virtual_key(virtual_key_id: str) -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "virtual_key_id": virtual_key_id,
+            "status": "revoked",
+            "revoked_at": "2026-12-09T00:05:00Z",
+        },
+    )
+
+
+@app.get("/v1/settings/routing")
+async def mock_get_routing_settings() -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "allow_paid_escalation": _MOCK_ROUTING_PREFS["allow_paid_escalation"],
+            "privacy_shield": _MOCK_ROUTING_PREFS["privacy_shield"],
+            "updated_at": "2026-12-09T00:00:00Z",
+        },
+    )
+
+
+@app.patch("/v1/settings/routing")
+async def mock_patch_routing_settings(body: MockRoutingSettingsPatchRequest) -> JSONResponse:
+    if body.allow_paid_escalation is not None:
+        _MOCK_ROUTING_PREFS["allow_paid_escalation"] = body.allow_paid_escalation
+    if body.privacy_shield is not None:
+        _MOCK_ROUTING_PREFS["privacy_shield"] = body.privacy_shield
+    return JSONResponse(
+        status_code=200,
+        content={
+            "allow_paid_escalation": _MOCK_ROUTING_PREFS["allow_paid_escalation"],
+            "privacy_shield": _MOCK_ROUTING_PREFS["privacy_shield"],
+            "updated_at": "2026-12-09T00:05:00Z",
         },
     )

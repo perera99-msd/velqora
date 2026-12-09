@@ -536,6 +536,10 @@ class AutoRouter:
         return bool(meta.privacy_and_terms.get("zero_training_eligible", False))
 
     @staticmethod
+    def _is_paid_tier(meta: ProviderMetadata) -> bool:
+        return bool(meta.paid_only or meta.tier == "tier_4")
+
+    @staticmethod
     def _score_candidate(
         *,
         profile: AgentModeProfile,
@@ -627,17 +631,16 @@ class AutoRouter:
             meta = self._catalog.get(key.provider_id)
             if meta is None:
                 continue
-            if meta.paid_only and not allow_paid_escalation:
-                continue
             if privacy_shield and not self._is_zero_training(meta):
                 continue
 
+            is_paid = self._is_paid_tier(meta)
             for mod in meta.models:
                 if not bool(mod.get("default_enabled", True)):
                     continue
                 mid = str(mod.get("model_id", "")).strip()
                 caps = set(mod.get("capabilities", []))
-                if required_caps.issubset(caps):
+                if required_caps.issubset(caps) and (not is_paid or allow_paid_escalation):
                     label = f"{meta.provider_id}/{mid}"
                     if label not in compatible_models:
                         compatible_models.append(label)
@@ -699,8 +702,23 @@ class AutoRouter:
             meta = self._catalog.get(key.provider_id)
             if meta is None:
                 continue
-            if meta.paid_only and not allow_paid_escalation:
-                continue
+            is_paid = self._is_paid_tier(meta)
+            if is_paid and not allow_paid_escalation:
+                if is_auto:
+                    continue
+                # Explicit manual selection of a paid Tier 4 model is permitted even when
+                # Auto Mode paid escalation is disabled.
+                matches_any_explicit = any(
+                    bool(m.get("default_enabled", True))
+                    and self._matches_explicit_model(
+                        requested_model=requested_model,
+                        provider_id=meta.provider_id,
+                        model_id=str(m.get("model_id", "")).strip(),
+                    )
+                    for m in meta.models
+                )
+                if not matches_any_explicit:
+                    continue
             if privacy_shield and not self._is_zero_training(meta):
                 continue
 
@@ -718,7 +736,7 @@ class AutoRouter:
             return []
 
         explicit_match: RouteCandidate | None = None
-        scored_fallbacks: list[tuple[float, int, str, str, str, RouteCandidate]] = []
+        scored_fallbacks: list[tuple[int, float, int, str, str, str, RouteCandidate]] = []
 
         # Attempt strict profile capability match first; optionally fall back to basic "text"
         # for profiles like deep_research if user has no healthy long_context keys yet.
@@ -737,6 +755,7 @@ class AutoRouter:
 
         for key, meta, health in eligible_keys:
             zero_training = self._is_zero_training(meta)
+            is_paid = self._is_paid_tier(meta)
             tier_rank = _TIER_ORDER.get(meta.tier, 9)
             best_for_key: tuple[float, RouteCandidate] | None = None
 
@@ -782,6 +801,9 @@ class AutoRouter:
                     if explicit_match is None or explicit_cand.score > explicit_match.score:
                         explicit_match = explicit_cand
 
+                if is_paid and not allow_paid_escalation:
+                    continue
+
                 if not effective_required.issubset(caps):
                     continue
 
@@ -809,6 +831,7 @@ class AutoRouter:
                 cand_score, cand_obj = best_for_key
                 scored_fallbacks.append(
                     (
+                        1 if is_paid else 0,
                         -cand_score,
                         tier_rank,
                         cand_obj.provider_id,
@@ -818,8 +841,10 @@ class AutoRouter:
                     )
                 )
 
-        scored_fallbacks.sort(key=lambda item: (item[0], item[1], item[2], item[3], item[4]))
-        ordered = [item[5] for item in scored_fallbacks]
+        scored_fallbacks.sort(
+            key=lambda item: (item[0], item[1], item[2], item[3], item[4], item[5])
+        )
+        ordered = [item[6] for item in scored_fallbacks]
 
         if not is_auto:
             if explicit_match is None:

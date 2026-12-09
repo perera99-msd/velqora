@@ -149,7 +149,7 @@ export class VelqoraApiClient {
     this.reauthToken = null;
   }
 
-  private async request<T>(
+  async request<T>(
     path: string,
     init: {
       method?: string;

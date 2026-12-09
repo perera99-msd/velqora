@@ -12,6 +12,8 @@ import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from ..gateway.secrets import SecretStr
+from ..telemetry.context import TraceContextManager, get_current_trace_context
+from ..telemetry.metrics import REGISTRY
 
 ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test", "use"]
 
@@ -88,9 +90,21 @@ class BrokerClient:
             raise BrokerClientError(503, "BROKER_UNCONFIGURED", "Service signing key missing")
         priv = load_private_key(self._private_key_b64)
         token = mint_broker_token(priv, scope=scope)
+        active_ctx = get_current_trace_context()
+        if active_ctx is not None:
+            child_ctx = active_ctx.child_span()
+            traceparent = child_ctx.to_traceparent()
+            effective_req_id = request_id or active_ctx.request_id or str(uuid.uuid4())
+        else:
+            mgr = TraceContextManager()
+            mgr.set_request_id(request_id)
+            fresh_ctx = mgr.to_context()
+            traceparent = fresh_ctx.to_traceparent()
+            effective_req_id = request_id or (fresh_ctx.request_id or str(uuid.uuid4()))
         return {
             "Authorization": f"Bearer {token}",
-            "X-Request-Id": request_id,
+            "X-Request-Id": effective_req_id,
+            "traceparent": traceparent,
         }
 
     async def _post(
@@ -186,6 +200,7 @@ class BrokerClient:
         if isinstance(raw_plaintext, str):
             payload["plaintext"] = SecretStr(raw_plaintext)
         del raw_plaintext
+        REGISTRY.inc_key_broker_decrypt(service="key-broker")
         return payload
 
     async def record_test(
