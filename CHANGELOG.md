@@ -5,6 +5,27 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 5 (Part C)
+
+### Added
+- **Power Agents Navigation & OpenAPI Client (`web/src/lib/power-agents.ts`, `web/src/components/studios/StudioNavTabs.tsx`, `web/src/app/workspace/studios/{research,data,council}`):** Added typed `PowerAgentsApiClient` (cookie sessions + in-memory `X-CSRF-Token`, ClamAV scan polling, RAG document/query endpoints, Zone 5 Data Analyst endpoint, and 3-model parallel Council endpoint), accessible `StudioNavTabs` links, and General Chat `data_analysis`/`deep_research`/`council` inline delegation deep-linking.
+- **Deep Research, Data & Excel Analyst, and Council Studio UIs (`web/src/components/studios/`):** Implemented `DeepResearchStudio` (PDF/DOCX/TXT upload with ClamAV badges, document selection/deletion, interactive `[1]` page-citation pills + excerpt panel, and responsive Multi-Document Comparison Table), `DataAnalystStudio` (CSV/XLSX upload, schema column/null profile, Zone 5 execution badge, accessible chart renderer without `dangerouslySetInnerHTML`, and signed `cleaned.xlsx` download), and `CouncilStudio` (eligible provider count badge + `< 2` guidance banner, 4th Judge Synthesis card, and 3 responsive side-by-side/mobile-stacked panel cards tolerating partial provider failures).
+- **Power Agents Vitest, `axe` & Playwright E2E Suites (`web/tests/power-agents.test.tsx`, `web/tests/e2e/power-agents.spec.ts`):** Added component/state tests, light & dark WCAG 2.1 AA `axe-core` checks across all three Power Agent studios, and end-to-end Playwright coverage verifying PDF `[1]` page citations, CSV schema/chart/`cleaned.xlsx` analysis, 3-provider Council + Judge synthesis, and zero key/token leaks in DOM or Web Storage.
+
+## [Unreleased] - Sprint 5 (Part B)
+
+### Added
+- **Trust Zone 5 Ephemeral Data/Excel Sandbox (`infra/sandbox/Dockerfile`, `api/app/sandbox/`, `api/app/routes/agents_data.py`):** Added minimal non-root Python 3.12 sandbox container image (`pandas` + `openpyxl`, zero network tools), `ASTCodeValidator`, air-gapped `SandboxRunner` (hardened Docker/`--runtime=runsc` flags + restricted subprocess double with empty env, blocked sockets, read-only root FS, 15s hard timeout), CSV/XLSX `profile_tabular_asset`, and `POST /v1/agents/data/analyze` (ClamAV quarantine gate, 1-retry repair loop, chart specs, and private R2 `cleaned.xlsx` with `<= 900s` signed URL).
+- **3-Model Parallel Council / Consensus Agent (`api/app/gateway/council.py`, `api/app/routes/agents_council.py`):** Implemented `CouncilExecutor` and `POST /v1/agents/council/query` fanning out concurrently via `asyncio.gather` to up to 3 distinct healthy providers (`[Groq, Gemini, Z.ai]` preferred, never duplicating `provider_id`, rejecting `< 2` distinct providers with `422 insufficient_council_providers`), tolerating partial provider failures, and executing a 4th Judge synthesis call.
+- **OpenAPI 3.1 Contracts, Mock Stubs & Security Suites (`docs/openapi/v1.yaml`, `mock-server/app/main.py`, `tests/security/test_data_sandbox.py`, `tests/gateway/test_council_agent.py`):** Synced OpenAPI 3.1 contracts and mock routes, and added sandbox escape/AST/quarantine/cleaned.xlsx/tenant-isolation and Council parallel/partial-failure/diversity/secret-hygiene tests.
+
+## [Unreleased] - Sprint 5 (Part A)
+
+### Added
+- **Tenant-Isolated `pgvector` RAG Schema & Repository (`20261209_0005`, `api/app/db/rag_repository.py`):** Added reversible Alembic migration enabling `vector` (`pgvector`) and provisioning `app.rag_documents` and `app.rag_chunks` (`vector(768)` + HNSW cosine index) with `web_role` CRUD grants, explicit `broker_role` `REVOKE ALL`, and `FORCE ROW LEVEL SECURITY` keyed on `user_id`; implemented `PostgresRagRepository` and `InMemoryRagRepository` enforcing parameterized `WHERE user_id = :uid` + RLS on all document and similarity queries.
+- **Safe Document Parsers, Page-Aware Chunker & Embedding/Rerank Failover (`api/app/rag/`):** Implemented zip-bomb and XXE/DOCTYPE-hardened PDF (including `FlateDecode`), DOCX, and TXT/Markdown parsers (`parse_document_bytes`), overlapping ~500-token `chunk_document_pages` preserving `page_number` and `section_heading`, and `EmbeddingAndRerankExecutor` (`Gemini Embeddings → Jina v5 → Cohere Embed` with 768-dim normalization and `Jina v2 → Cohere` reranking) backed by deterministic `/v1/embeddings` and `/v1/rerank` routes in `mock-server/app/main.py`.
+- **Deep Research Agent API & Security Suites (`api/app/routes/agents_research.py`, `tests/security/test_rag_*.py`):** Implemented OpenAPI 3.1-synced `POST/GET/DELETE /v1/agents/research/documents` (enforcing ClamAV `409`/`422` quarantine gate pre-R2) and `POST /v1/agents/research/query` (`synthesis` & multi-document `compare` modes with `[1]`/`[2]` page citations and `comparison_matrix`), plus cross-tenant identical-vector isolation, live-Postgres RLS/Alembic, and secret-hygiene tests.
+
 ## [Unreleased] - Sprint 4 (Part C)
 
 ### Added

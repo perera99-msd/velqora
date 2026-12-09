@@ -85,12 +85,12 @@
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S5-01` | Track 1 | Ephemeral gVisor/Firecracker Python/Pandas sandbox (`--network=none`, read-only FS, CPU/RAM/PID caps) | `S0-04` (`ADR-002`) | `Planned` |
-| `S5-02` | Track 2 | Data & Excel Analyst Agent (ClamAV `.csv`/`.xlsx` -> schema profile -> sandbox charts & cleaned `.xlsx`) | `S5-01`, `S4-01` | `Planned` |
-| `S5-03` | Track 2 | Deep Research RAG Agent (PDF/DOCX/TXT chunking, Gemini/Jina/Cohere embeddings, `pgvector` + RLS) | `S4-01`, `S1-03` | `Planned` |
-| `S5-04` | Track 2 | Council / Consensus Agent (3-model parallel fan-out + 4th Judge synthesis) | `S2-05` | `Planned` |
-| `S5-05` | Track 3 | Data Analyst table/chart UI, RAG citation drawer, Council side-by-side + mobile vertical cards | `S5-02`–`S5-04` | `Planned` |
-| `S5-06` | Track 4 | Automated Cross-Tenant RAG RLS isolation tests & sandbox escape/network-isolation tests | `S5-01`, `S5-03` | `Planned` |
+| `S5-01` | Track 1 | Ephemeral gVisor/Firecracker Python/Pandas sandbox (`--network=none`, read-only FS, CPU/RAM/PID caps) | `S0-04` (`ADR-002`) | `Done` |
+| `S5-02` | Track 2 | Data & Excel Analyst Agent (ClamAV `.csv`/`.xlsx` -> schema profile -> sandbox charts & cleaned `.xlsx`) | `S5-01`, `S4-01` | `Done` |
+| `S5-03` | Track 2 | Deep Research RAG Agent (PDF/DOCX/TXT chunking, Gemini/Jina/Cohere embeddings, `pgvector` + RLS) | `S4-01`, `S1-03` | `Done` |
+| `S5-04` | Track 2 | Council / Consensus Agent (3-model parallel fan-out + 4th Judge synthesis) | `S2-05` | `Done` |
+| `S5-05` | Track 3 | Data Analyst table/chart UI, RAG citation drawer, Council side-by-side + mobile vertical cards | `S5-02`–`S5-04` | `Done` |
+| `S5-06` | Track 4 | Automated Cross-Tenant RAG RLS isolation tests & sandbox escape/network-isolation tests | `S5-01`, `S5-03` | `Done` |
 
 ---
 

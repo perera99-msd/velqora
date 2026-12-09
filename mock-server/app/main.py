@@ -6,6 +6,8 @@ import asyncio
 import base64
 import hashlib
 import json
+import math
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -1580,3 +1582,293 @@ async def mock_studio_video_poll(job_id: str) -> JSONResponse:
             content={"error": {"code": "HTTP_404", "message": "Job not found"}},
         )
     return JSONResponse(status_code=200, content=job)
+
+
+# ---------------------------------------------------------------------------
+# Sprint 5 Part A: Deterministic Embeddings, Rerank & Deep Research RAG Stubs
+# ---------------------------------------------------------------------------
+_MOCK_EMBED_DIM = 768
+_TOKEN_RE = re.compile(r"[a-z0-9]{2,}")
+
+
+def _deterministic_embed_768(text: str) -> list[float]:
+    """Produce a deterministic L2-normalized 768-dim semantic hash vector for local/test RAG."""
+    vec = [0.0] * _MOCK_EMBED_DIM
+    tokens = _TOKEN_RE.findall(text.lower())
+    if not tokens:
+        vec[0] = 1.0
+        return vec
+    for tok in tokens:
+        digest = hashlib.sha256(tok.encode("utf-8")).digest()
+        idx = int.from_bytes(digest[:2], "big") % _MOCK_EMBED_DIM
+        sign = 1.0 if (digest[2] & 1) == 0 else -1.0
+        vec[idx] += sign
+    norm = math.sqrt(sum(v * v for v in vec))
+    if norm <= 0.0:
+        vec[0] = 1.0
+        return vec
+    return [round(v / norm, 6) for v in vec]
+
+
+class MockEmbeddingRequest(BaseModel):
+    model: str = "gemini-embedding-001"
+    input: str | list[str]
+
+
+class MockRerankRequest(BaseModel):
+    model: str = "jina-reranker-v2"
+    query: str
+    documents: list[str]
+    top_n: int | None = None
+
+
+@app.post("/v1/embeddings", response_model=None)
+async def mock_provider_embeddings(
+    body: MockEmbeddingRequest,
+    x_mock_scenario: str | None = Header(default=None),
+) -> Response:
+    err = _mock_provider_failure(x_mock_scenario)
+    if err is not None:
+        return err
+    texts = [body.input] if isinstance(body.input, str) else list(body.input)
+    return JSONResponse(
+        status_code=200,
+        content={
+            "object": "list",
+            "model": body.model,
+            "data": [
+                {
+                    "object": "embedding",
+                    "index": idx,
+                    "embedding": _deterministic_embed_768(item),
+                }
+                for idx, item in enumerate(texts)
+            ],
+            "usage": {"prompt_tokens": sum(max(1, len(t) // 4) for t in texts)},
+        },
+    )
+
+
+@app.post("/v1/rerank", response_model=None)
+async def mock_provider_rerank(
+    body: MockRerankRequest,
+    x_mock_scenario: str | None = Header(default=None),
+) -> Response:
+    err = _mock_provider_failure(x_mock_scenario)
+    if err is not None:
+        return err
+    q_tokens = set(_TOKEN_RE.findall(body.query.lower()))
+    scored: list[dict[str, Any]] = []
+    for idx, doc in enumerate(body.documents):
+        d_tokens = set(_TOKEN_RE.findall(doc.lower()))
+        overlap = len(q_tokens & d_tokens)
+        score = round(overlap / max(1, len(q_tokens)), 4) if q_tokens else 0.5
+        scored.append({"index": idx, "relevance_score": score})
+    scored.sort(key=lambda r: (-r["relevance_score"], r["index"]))
+    if body.top_n is not None and body.top_n > 0:
+        scored = scored[: body.top_n]
+    return JSONResponse(
+        status_code=200,
+        content={"model": body.model, "results": scored},
+    )
+
+
+_MOCK_RAG_DOCS: dict[str, dict[str, Any]] = {}
+
+
+class MockRagIngestRequest(BaseModel):
+    asset_id: str
+    thread_id: str | None = None
+    title: str | None = None
+
+
+class MockRagQueryRequest(BaseModel):
+    query: str
+    document_ids: list[str] | None = None
+    mode: str = "synthesis"
+    top_k: int = 6
+
+
+@app.post("/v1/agents/research/documents", status_code=201)
+async def mock_rag_ingest(body: MockRagIngestRequest) -> JSONResponse:
+    did = str(uuid.uuid4())
+    now_iso = "2026-12-09T00:00:00Z"
+    doc = {
+        "document_id": did,
+        "asset_id": body.asset_id,
+        "thread_id": body.thread_id,
+        "title": body.title or "Untitled Document",
+        "mime_type": "application/pdf",
+        "page_count": 2,
+        "chunk_count": 3,
+        "embedding_provider": "google-ai-studio",
+        "embedding_model": "gemini-embedding-001",
+        "status": "ready",
+        "created_at": now_iso,
+        "updated_at": now_iso,
+    }
+    _MOCK_RAG_DOCS[did] = doc
+    return JSONResponse(status_code=201, content=doc)
+
+
+@app.get("/v1/agents/research/documents")
+async def mock_rag_list_documents() -> JSONResponse:
+    docs = list(_MOCK_RAG_DOCS.values())
+    return JSONResponse(status_code=200, content={"documents": docs, "total": len(docs)})
+
+
+@app.delete("/v1/agents/research/documents/{document_id}")
+async def mock_rag_delete_document(document_id: str) -> JSONResponse:
+    if document_id not in _MOCK_RAG_DOCS:
+        return JSONResponse(
+            status_code=404,
+            content={"error": {"code": "HTTP_404", "message": "Document not found"}},
+        )
+    del _MOCK_RAG_DOCS[document_id]
+    return JSONResponse(status_code=200, content={"document_id": document_id, "deleted": True})
+
+
+@app.post("/v1/agents/research/query")
+async def mock_rag_query(body: MockRagQueryRequest) -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "answer": f"Mock synthesis for '{body.query[:100]}' [1].",
+            "mode": body.mode,
+            "citations": [
+                {
+                    "citation_index": 1,
+                    "document_id": str(uuid.uuid4()),
+                    "document_title": "Sample Paper.pdf",
+                    "page_number": 1,
+                    "section_heading": "Executive Summary",
+                    "excerpt": "Mock excerpt supporting the synthesis.",
+                    "similarity_score": 0.91,
+                }
+            ],
+            "comparison_matrix": None,
+            "routing_meta": {
+                "embedding_provider": "google-ai-studio",
+                "embedding_model": "gemini-embedding-001",
+                "rerank_provider": None,
+                "rerank_model": None,
+                "synthesis_provider": "google-ai-studio",
+                "synthesis_model": "gemini-3.8-flash",
+                "provider_terms": None,
+                "failover_events": [],
+            },
+        },
+    )
+
+
+# ---------------------------------------------------------------------------
+# Sprint 5 Part B: Data & Excel Analyst + Council Agent Contract Stubs
+# ---------------------------------------------------------------------------
+class MockDataAnalyzeRequest(BaseModel):
+    asset_id: str
+    prompt: str
+
+
+class MockCouncilQueryRequest(BaseModel):
+    prompt: str
+    panel_size: int = 3
+
+
+@app.post("/v1/agents/data/analyze")
+async def mock_data_analyze(body: MockDataAnalyzeRequest) -> JSONResponse:
+    cleaned_id = str(uuid.uuid4())
+    return JSONResponse(
+        status_code=200,
+        content={
+            "asset_id": body.asset_id,
+            "schema_profile": {
+                "filename": "dataset.csv",
+                "row_count": 3,
+                "column_count": 2,
+                "columns": [
+                    {
+                        "name": "quarter",
+                        "dtype": "string",
+                        "null_count": 0,
+                        "sample_values": ["Q1", "Q2", "Q3"],
+                    },
+                    {
+                        "name": "revenue",
+                        "dtype": "number",
+                        "null_count": 0,
+                        "sample_values": [100.0, 145.0, 190.0],
+                    },
+                ],
+                "sample_rows": [{"quarter": "Q1", "revenue": 100.0}],
+            },
+            "summary": {"headline": "Mock tabular summary", "row_count": 3, "cleaned_rows": 3},
+            "charts": [
+                {
+                    "chart_id": "chart-1",
+                    "title": "revenue by quarter",
+                    "chart_type": "bar",
+                    "x_key": "quarter",
+                    "y_keys": ["revenue"],
+                    "data": [
+                        {"quarter": "Q1", "revenue": 100.0},
+                        {"quarter": "Q2", "revenue": 145.0},
+                    ],
+                }
+            ],
+            "cleaned_asset_id": cleaned_id,
+            "cleaned_download_url": (
+                f"https://r2.velqora.invalid/users/mock/{cleaned_id}/cleaned.xlsx?X-Amz-Expires=300"
+            ),
+            "cleaned_expires_in_seconds": 300,
+            "execution_ms": 42,
+            "sandbox_backend": "mock",
+            "routing_meta": {"provider_id": "groq", "model_id": "openai/gpt-oss-120b"},
+        },
+    )
+
+
+@app.post("/v1/agents/council/query")
+async def mock_council_query(body: MockCouncilQueryRequest) -> JSONResponse:
+    del body
+    return JSONResponse(
+        status_code=200,
+        content={
+            "responses": [
+                {
+                    "slot": 1,
+                    "provider_id": "groq",
+                    "model_id": "openai/gpt-oss-120b",
+                    "status": "ok",
+                    "content": "Groq panel analysis.",
+                    "latency_ms": 110,
+                    "error_message": None,
+                },
+                {
+                    "slot": 2,
+                    "provider_id": "google-ai-studio",
+                    "model_id": "gemini-3.8-flash",
+                    "status": "ok",
+                    "content": "Gemini panel analysis.",
+                    "latency_ms": 135,
+                    "error_message": None,
+                },
+                {
+                    "slot": 3,
+                    "provider_id": "zai",
+                    "model_id": "glm-4.7-flash",
+                    "status": "ok",
+                    "content": "Z.ai panel analysis.",
+                    "latency_ms": 160,
+                    "error_message": None,
+                },
+            ],
+            "judge": {
+                "provider_id": "google-ai-studio",
+                "model_id": "gemini-3.8-flash",
+                "synthesis": "Unified council consensus across all 3 models.",
+                "consensus_highlights": ["All 3 models agree on core recommendation."],
+                "disagreements": [],
+            },
+            "routing_meta": {"panel_count": 3, "successful_panel_count": 3},
+        },
+    )
