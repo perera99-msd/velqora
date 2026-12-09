@@ -118,6 +118,12 @@ class GatewayPrincipal:
 
     user: UserRecord
     auth_type: Literal["session", "virtual_key"]
+
+    @property
+    def is_ops(self) -> bool:
+        """Whether the caller has ops/admin privileges."""
+        return bool(self.user.is_ops)
+
     session: SessionRecord | None = None
     virtual_key: VirtualKeyRecord | None = None
 

@@ -15,6 +15,7 @@ import httpx
 from ..core.broker_client import BrokerClient, BrokerClientError
 from ..core.config import GatewaySettings
 from ..core.redaction import redact_string
+from ..telemetry import REGISTRY
 from .adapters import (
     ChatMessage,
     NormalizedChatCompletion,
@@ -330,6 +331,11 @@ class ChatGatewayExecutor:
                 provider_id=candidate.provider_id,
                 retry_after=exc.retry_after,
             )
+            REGISTRY.inc_provider_429(provider_id=candidate.provider_id)
+            REGISTRY.inc_failover(
+                from_provider=candidate.provider_id,
+                reason="rate_limited",
+            )
             await self._record_use(
                 user_id=user_id,
                 key_id=candidate.key_id,
@@ -348,6 +354,10 @@ class ChatGatewayExecutor:
             return True, applied_cd
 
         if isinstance(exc, ProviderAuthError):
+            REGISTRY.inc_failover(
+                from_provider=candidate.provider_id,
+                reason="invalid_credentials",
+            )
             await self._record_use(
                 user_id=user_id,
                 key_id=candidate.key_id,
@@ -365,6 +375,10 @@ class ChatGatewayExecutor:
             return False, None
 
         if isinstance(exc, ProviderTimeoutError):
+            REGISTRY.inc_failover(
+                from_provider=candidate.provider_id,
+                reason="timeout",
+            )
             await self._health.record_failure(
                 user_id=user_id,
                 provider_id=candidate.provider_id,
@@ -386,6 +400,10 @@ class ChatGatewayExecutor:
             return False, None
 
         if isinstance(exc, (ProviderUpstreamError, EgressViolationError)):
+            REGISTRY.inc_failover(
+                from_provider=candidate.provider_id,
+                reason="upstream_error",
+            )
             await self._health.record_failure(
                 user_id=user_id,
                 provider_id=candidate.provider_id,
@@ -522,6 +540,7 @@ class ChatGatewayExecutor:
 
         for candidate in bounded:
             api_key: SecretStr | None = None
+            call_started = time.perf_counter()
             try:
                 api_key = await self._unwrap_secret(
                     user_id=user_id,
@@ -572,6 +591,24 @@ class ChatGatewayExecutor:
                 if api_key is not None:
                     api_key.clear()
 
+            elapsed_s = max(0.0005, time.perf_counter() - call_started)
+            out_tokens = max(
+                1,
+                completion.usage.completion_tokens or (len(completion.content) // 4),
+            )
+            REGISTRY.observe_ttft_ms(
+                provider_id=candidate.provider_id,
+                agent_mode=agent_mode,
+                value_ms=elapsed_s * 1000.0,
+            )
+            REGISTRY.observe_tokens_per_sec(
+                provider_id=candidate.provider_id,
+                value=out_tokens / elapsed_s,
+            )
+            REGISTRY.inc_request(
+                provider_id=candidate.provider_id,
+                agent_mode=agent_mode,
+            )
             await self._health.record_success(
                 user_id=user_id,
                 provider_id=candidate.provider_id,
@@ -671,6 +708,7 @@ class ChatGatewayExecutor:
         for idx, candidate in enumerate(bounded):
             api_key: SecretStr | None = None
             stream_iter: AsyncIterator[NormalizedStreamChunk] | None = None
+            attempt_started = time.perf_counter()
             try:
                 api_key = await self._unwrap_secret(
                     user_id=user_id,
@@ -692,6 +730,11 @@ class ChatGatewayExecutor:
                 )
                 stream_iter = adapter.stream(req, api_key=api_key, request_id=request_id)
                 first_chunk = await anext(stream_iter)
+                REGISTRY.observe_ttft_ms(
+                    provider_id=candidate.provider_id,
+                    agent_mode=agent_mode,
+                    value_ms=(time.perf_counter() - attempt_started) * 1000.0,
+                )
                 active_idx = idx
                 active_iter = stream_iter
                 active_secret = api_key
@@ -768,6 +811,8 @@ class ChatGatewayExecutor:
         )
 
         async def _sse_generator() -> AsyncIterator[str]:
+            REGISTRY.inc_active_streams()
+            stream_gen_started = time.perf_counter()
             completion_id = first_chunk.id or f"chatcmpl-{uuid.uuid4().hex[:12]}"
             created_ts = int(time.time())
             emitted_parts: list[str] = []
@@ -775,220 +820,246 @@ class ChatGatewayExecutor:
             current_iter: AsyncIterator[NormalizedStreamChunk] | None = active_iter
             current_secret: SecretStr | None = active_secret
 
-            yield _build_velqora_meta_frame(initial_meta)
-
-            stream_completed = False
             try:
-                if first_chunk.delta:
-                    emitted_parts.append(first_chunk.delta)
-                    yield _build_sse_data_frame(
-                        completion_id=completion_id,
-                        created=created_ts,
-                        model_id=current_candidate.model_id,
-                        delta_content=first_chunk.delta,
-                    )
+                yield _build_velqora_meta_frame(initial_meta)
 
-                assert current_iter is not None
-                while True:
-                    try:
-                        chunk = await anext(current_iter)
-                    except StopAsyncIteration:
-                        await self._health.record_success(
-                            user_id=user_id,
-                            provider_id=current_candidate.provider_id,
-                        )
-                        await self._record_use(
-                            user_id=user_id,
-                            key_id=current_candidate.key_id,
-                            mark_invalid=False,
-                            request_id=request_id,
-                        )
-                        if on_stream_complete is not None:
-                            await on_stream_complete("".join(emitted_parts), initial_meta)
+                stream_completed = False
+                try:
+                    if first_chunk.delta:
+                        emitted_parts.append(first_chunk.delta)
                         yield _build_sse_data_frame(
                             completion_id=completion_id,
                             created=created_ts,
                             model_id=current_candidate.model_id,
+                            delta_content=first_chunk.delta,
+                        )
+
+                    assert current_iter is not None
+                    while True:
+                        try:
+                            chunk = await anext(current_iter)
+                        except StopAsyncIteration:
+                            gen_elapsed = max(0.0005, time.perf_counter() - stream_gen_started)
+                            est_out_toks = max(1, len("".join(emitted_parts)) // 4)
+                            REGISTRY.observe_tokens_per_sec(
+                                provider_id=current_candidate.provider_id,
+                                value=est_out_toks / gen_elapsed,
+                            )
+                            REGISTRY.inc_request(
+                                provider_id=current_candidate.provider_id,
+                                agent_mode=agent_mode,
+                            )
+                            await self._health.record_success(
+                                user_id=user_id,
+                                provider_id=current_candidate.provider_id,
+                            )
+                            await self._record_use(
+                                user_id=user_id,
+                                key_id=current_candidate.key_id,
+                                mark_invalid=False,
+                                request_id=request_id,
+                            )
+                            if on_stream_complete is not None:
+                                await on_stream_complete("".join(emitted_parts), initial_meta)
+                            yield _build_sse_data_frame(
+                                completion_id=completion_id,
+                                created=created_ts,
+                                model_id=current_candidate.model_id,
+                                finish_reason="stop",
+                            )
+                            yield "data: [DONE]\n\n"
+                            stream_completed = True
+                            break
+                        except (
+                            ProviderRateLimitError,
+                            ProviderAuthError,
+                            ProviderTimeoutError,
+                            ProviderUpstreamError,
+                            EgressViolationError,
+                        ) as exc:
+                            await self._handle_provider_failure(
+                                user_id=user_id,
+                                candidate=current_candidate,
+                                exc=exc,
+                                request_id=request_id,
+                                failover_events=failover_events,
+                            )
+                            break
+
+                        if chunk.delta:
+                            emitted_parts.append(chunk.delta)
+                            yield _build_sse_data_frame(
+                                completion_id=completion_id,
+                                created=created_ts,
+                                model_id=current_candidate.model_id,
+                                delta_content=chunk.delta,
+                            )
+                finally:
+                    if current_secret is not None:
+                        current_secret.clear()
+                    if current_iter is not None and hasattr(current_iter, "aclose"):
+                        await current_iter.aclose()  # type: ignore[attr-defined]
+
+                if stream_completed:
+                    return
+
+                # Post-token mid-stream recovery across remaining bounded candidates
+                emitted_prefix = "".join(emitted_parts)
+                continuation_messages = _build_continuation_messages(messages, emitted_prefix)
+
+                for next_candidate in bounded[active_idx + 1 :]:
+                    rec_secret: SecretStr | None = None
+                    rec_iter: AsyncIterator[NormalizedStreamChunk] | None = None
+                    dedup = StreamContinuationDeduplicator(emitted_prefix)
+                    meta_sent = False
+                    try:
+                        rec_secret = await self._unwrap_secret(
+                            user_id=user_id,
+                            candidate=next_candidate,
+                            request_id=request_id,
+                        )
+                        adapter = self._build_adapter(next_candidate.provider_id)
+                        rec_req = NormalizedChatRequest(
+                            provider_id=next_candidate.provider_id,
+                            model=next_candidate.model_id,
+                            messages=continuation_messages,
+                            temperature=temperature,
+                            max_tokens=max_tokens,
+                            stream=True,
+                            mock_scenario=self._resolve_mock_scenario(
+                                next_candidate.provider_id,
+                                mock_scenarios,
+                            ),
+                        )
+                        rec_meta = RouteExecutionMeta(
+                            provider_id=next_candidate.provider_id,
+                            model_id=next_candidate.model_id,
+                            tier=next_candidate.tier,
+                            agent_mode=agent_mode,
+                            failover_count=len(failover_events),
+                            recovered_midstream=True,
+                            paid_escalation=self._is_paid_escalation(model, next_candidate),
+                            failover_events=tuple(failover_events),
+                            provider_terms=self._provider_terms_for(next_candidate.provider_id),
+                            delegation=delegation,
+                            thread_id=thread_id,
+                            user_message_id=user_message_id,
+                            assistant_message_id=assistant_message_id,
+                        )
+                        rec_iter = adapter.stream(
+                            rec_req, api_key=rec_secret, request_id=request_id
+                        )
+                        async for chunk in rec_iter:
+                            if not meta_sent:
+                                yield _build_velqora_meta_frame(rec_meta)
+                                meta_sent = True
+                            if chunk.delta:
+                                filtered = dedup.feed(chunk.delta)
+                                if filtered:
+                                    emitted_parts.append(filtered)
+                                    yield _build_sse_data_frame(
+                                        completion_id=completion_id,
+                                        created=created_ts,
+                                        model_id=next_candidate.model_id,
+                                        delta_content=filtered,
+                                    )
+                        flushed = dedup.flush()
+                        if flushed:
+                            emitted_parts.append(flushed)
+                            yield _build_sse_data_frame(
+                                completion_id=completion_id,
+                                created=created_ts,
+                                model_id=next_candidate.model_id,
+                                delta_content=flushed,
+                            )
+                        REGISTRY.inc_request(
+                            provider_id=next_candidate.provider_id,
+                            agent_mode=agent_mode,
+                        )
+                        await self._health.record_success(
+                            user_id=user_id,
+                            provider_id=next_candidate.provider_id,
+                        )
+                        await self._record_use(
+                            user_id=user_id,
+                            key_id=next_candidate.key_id,
+                            mark_invalid=False,
+                            request_id=request_id,
+                        )
+                        if on_stream_complete is not None:
+                            await on_stream_complete("".join(emitted_parts), rec_meta)
+                        yield _build_sse_data_frame(
+                            completion_id=completion_id,
+                            created=created_ts,
+                            model_id=next_candidate.model_id,
                             finish_reason="stop",
                         )
                         yield "data: [DONE]\n\n"
-                        stream_completed = True
-                        break
+                        return
                     except (
                         ProviderRateLimitError,
                         ProviderAuthError,
                         ProviderTimeoutError,
                         ProviderUpstreamError,
                         EgressViolationError,
+                        BrokerClientError,
                     ) as exc:
+                        emitted_prefix = "".join(emitted_parts)
+                        continuation_messages = _build_continuation_messages(
+                            messages, emitted_prefix
+                        )
                         await self._handle_provider_failure(
                             user_id=user_id,
-                            candidate=current_candidate,
+                            candidate=next_candidate,
                             exc=exc,
                             request_id=request_id,
                             failover_events=failover_events,
                         )
-                        break
+                        continue
+                    finally:
+                        if rec_secret is not None:
+                            rec_secret.clear()
+                        if rec_iter is not None and hasattr(rec_iter, "aclose"):
+                            await rec_iter.aclose()  # type: ignore[attr-defined]
 
-                    if chunk.delta:
-                        emitted_parts.append(chunk.delta)
-                        yield _build_sse_data_frame(
-                            completion_id=completion_id,
-                            created=created_ts,
-                            model_id=current_candidate.model_id,
-                            delta_content=chunk.delta,
-                        )
-            finally:
-                if current_secret is not None:
-                    current_secret.clear()
-
-            if stream_completed:
-                return
-
-            # Post-token mid-stream recovery across remaining bounded candidates
-            emitted_prefix = "".join(emitted_parts)
-            continuation_messages = _build_continuation_messages(messages, emitted_prefix)
-
-            for next_candidate in bounded[active_idx + 1 :]:
-                rec_secret: SecretStr | None = None
-                dedup = StreamContinuationDeduplicator(emitted_prefix)
-                meta_sent = False
-                try:
-                    rec_secret = await self._unwrap_secret(
-                        user_id=user_id,
-                        candidate=next_candidate,
-                        request_id=request_id,
-                    )
-                    adapter = self._build_adapter(next_candidate.provider_id)
-                    rec_req = NormalizedChatRequest(
-                        provider_id=next_candidate.provider_id,
-                        model=next_candidate.model_id,
-                        messages=continuation_messages,
-                        temperature=temperature,
-                        max_tokens=max_tokens,
-                        stream=True,
-                        mock_scenario=self._resolve_mock_scenario(
-                            next_candidate.provider_id,
-                            mock_scenarios,
-                        ),
-                    )
-                    rec_meta = RouteExecutionMeta(
-                        provider_id=next_candidate.provider_id,
-                        model_id=next_candidate.model_id,
-                        tier=next_candidate.tier,
-                        agent_mode=agent_mode,
-                        failover_count=len(failover_events),
-                        recovered_midstream=True,
-                        paid_escalation=self._is_paid_escalation(model, next_candidate),
-                        failover_events=tuple(failover_events),
-                        provider_terms=self._provider_terms_for(next_candidate.provider_id),
-                        delegation=delegation,
-                        thread_id=thread_id,
-                        user_message_id=user_message_id,
-                        assistant_message_id=assistant_message_id,
-                    )
-                    rec_iter = adapter.stream(rec_req, api_key=rec_secret, request_id=request_id)
-                    async for chunk in rec_iter:
-                        if not meta_sent:
-                            yield _build_velqora_meta_frame(rec_meta)
-                            meta_sent = True
-                        if chunk.delta:
-                            filtered = dedup.feed(chunk.delta)
-                            if filtered:
-                                emitted_parts.append(filtered)
-                                yield _build_sse_data_frame(
-                                    completion_id=completion_id,
-                                    created=created_ts,
-                                    model_id=next_candidate.model_id,
-                                    delta_content=filtered,
-                                )
-                    flushed = dedup.flush()
-                    if flushed:
-                        emitted_parts.append(flushed)
-                        yield _build_sse_data_frame(
-                            completion_id=completion_id,
-                            created=created_ts,
-                            model_id=next_candidate.model_id,
-                            delta_content=flushed,
-                        )
-                    await self._health.record_success(
-                        user_id=user_id,
-                        provider_id=next_candidate.provider_id,
-                    )
-                    await self._record_use(
-                        user_id=user_id,
-                        key_id=next_candidate.key_id,
-                        mark_invalid=False,
-                        request_id=request_id,
-                    )
-                    if on_stream_complete is not None:
-                        await on_stream_complete("".join(emitted_parts), rec_meta)
-                    yield _build_sse_data_frame(
-                        completion_id=completion_id,
-                        created=created_ts,
-                        model_id=next_candidate.model_id,
-                        finish_reason="stop",
-                    )
-                    yield "data: [DONE]\n\n"
-                    return
-                except (
-                    ProviderRateLimitError,
-                    ProviderAuthError,
-                    ProviderTimeoutError,
-                    ProviderUpstreamError,
-                    EgressViolationError,
-                    BrokerClientError,
-                ) as exc:
-                    emitted_prefix = "".join(emitted_parts)
-                    continuation_messages = _build_continuation_messages(messages, emitted_prefix)
-                    await self._handle_provider_failure(
-                        user_id=user_id,
-                        candidate=next_candidate,
-                        exc=exc,
-                        request_id=request_id,
-                        failover_events=failover_events,
-                    )
-                    continue
-                finally:
-                    if rec_secret is not None:
-                        rec_secret.clear()
-
-            last_err_code = (
-                failover_events[-1].reason.upper() if failover_events else "STREAM_INTERRUPTED"
-            )
-            interrupted_meta = RouteExecutionMeta(
-                provider_id=active_candidate.provider_id,
-                model_id=active_candidate.model_id,
-                tier=active_candidate.tier,
-                agent_mode=agent_mode,
-                failover_count=len(failover_events),
-                recovered_midstream=False,
-                paid_escalation=self._is_paid_escalation(model, active_candidate),
-                failover_events=tuple(failover_events),
-                provider_terms=self._provider_terms_for(active_candidate.provider_id),
-                delegation=delegation,
-                thread_id=thread_id,
-                user_message_id=user_message_id,
-                assistant_message_id=assistant_message_id,
-            )
-            if on_stream_interrupted is not None:
-                await on_stream_interrupted(
-                    "".join(emitted_parts),
-                    last_err_code,
-                    interrupted_meta,
+                last_err_code = (
+                    failover_events[-1].reason.upper() if failover_events else "STREAM_INTERRUPTED"
                 )
+                interrupted_meta = RouteExecutionMeta(
+                    provider_id=active_candidate.provider_id,
+                    model_id=active_candidate.model_id,
+                    tier=active_candidate.tier,
+                    agent_mode=agent_mode,
+                    failover_count=len(failover_events),
+                    recovered_midstream=False,
+                    paid_escalation=self._is_paid_escalation(model, active_candidate),
+                    failover_events=tuple(failover_events),
+                    provider_terms=self._provider_terms_for(active_candidate.provider_id),
+                    delegation=delegation,
+                    thread_id=thread_id,
+                    user_message_id=user_message_id,
+                    assistant_message_id=assistant_message_id,
+                )
+                if on_stream_interrupted is not None:
+                    await on_stream_interrupted(
+                        "".join(emitted_parts),
+                        last_err_code,
+                        interrupted_meta,
+                    )
 
-            err_payload = {
-                "error": {
-                    "code": "STREAM_INTERRUPTED",
-                    "provider_error_code": last_err_code,
-                    "assistant_message_id": assistant_message_id,
-                    "message": (
-                        "Upstream stream interrupted and failover candidates were exhausted."
-                    ),
+                err_payload = {
+                    "error": {
+                        "code": "STREAM_INTERRUPTED",
+                        "provider_error_code": last_err_code,
+                        "assistant_message_id": assistant_message_id,
+                        "message": (
+                            "Upstream stream interrupted and failover candidates were exhausted."
+                        ),
+                    }
                 }
-            }
-            yield f"event: velqora.error\ndata: {json.dumps(err_payload)}\n\n"
-            yield "data: [DONE]\n\n"
+                yield f"event: velqora.error\ndata: {json.dumps(err_payload)}\n\n"
+                yield "data: [DONE]\n\n"
+            finally:
+                REGISTRY.dec_active_streams()
 
         return initial_meta, _sse_generator()

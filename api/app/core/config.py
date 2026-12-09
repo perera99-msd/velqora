@@ -88,6 +88,18 @@ class GatewaySettings(BaseSettings):
     clamav_host: str = "clamav"
     clamav_port: int = 3310
 
+    # Observability, Ops RBAC & Alerting (Sprint 6 Part B)
+    ops_admin_emails_csv: str = ""
+    ops_alert_webhook_url: str = ""
+    ops_alert_email_to: str = ""
+    ops_429_rate_alert_threshold: float = 0.5
+    ops_decrypt_rate_alert_threshold: float = 120.0
+    canary_degraded_latency_ms: float = 2000.0
+
+    @property
+    def ops_admin_emails(self) -> set[str]:
+        return {e.strip().lower() for e in self.ops_admin_emails_csv.split(",") if e.strip()}
+
     @property
     def allowed_origins(self) -> set[str]:
         return {o.strip().rstrip("/") for o in self.allowed_origins_csv.split(",") if o.strip()}

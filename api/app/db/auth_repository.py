@@ -19,6 +19,7 @@ class UserRecord:
     is_active: bool
     password_hash: str
     created_at: datetime
+    is_ops: bool = False
 
 
 @dataclass
@@ -995,6 +996,7 @@ class InMemoryAuthRepository:
             email=normalized,
             email_verified=False,
             is_active=True,
+            is_ops=False,
             password_hash=password_hash,
             created_at=datetime.now(UTC),
         )
