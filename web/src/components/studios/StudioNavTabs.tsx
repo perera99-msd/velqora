@@ -3,7 +3,15 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Film, ImageIcon, MessageSquare, Mic } from "lucide-react";
+import {
+  BookOpen,
+  Film,
+  ImageIcon,
+  MessageSquare,
+  Mic,
+  Scale,
+  Table2,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const STUDIO_NAV_ITEMS = [
@@ -24,6 +32,24 @@ const STUDIO_NAV_ITEMS = [
     href: "/workspace/studios/video",
     label: "Video Studio",
     icon: Film,
+    exact: false,
+  },
+  {
+    href: "/workspace/studios/research",
+    label: "Deep Research",
+    icon: BookOpen,
+    exact: false,
+  },
+  {
+    href: "/workspace/studios/data",
+    label: "Data & Excel",
+    icon: Table2,
+    exact: false,
+  },
+  {
+    href: "/workspace/studios/council",
+    label: "Council",
+    icon: Scale,
     exact: false,
   },
 ] as const;

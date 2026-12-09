@@ -13,6 +13,9 @@ const STUDIO_ROUTE_BY_INTENT: Record<string, string> = {
   video_gen: "/workspace/studios/video",
   audio_stt: "/workspace/studios/voice",
   audio_tts: "/workspace/studios/voice",
+  data_analysis: "/workspace/studios/data",
+  deep_research: "/workspace/studios/research",
+  council: "/workspace/studios/council",
 };
 
 export function IntentRedirectionCard({
