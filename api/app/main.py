@@ -29,6 +29,7 @@ from .core.webauthn_service import (
 from .db.auth_repository import AuthRepository, InMemoryAuthRepository, PostgresAuthRepository
 from .db.chat_repository import ChatRepository, InMemoryChatRepository, PostgresChatRepository
 from .db.media_repository import InMemoryMediaRepository, MediaRepository, PostgresMediaRepository
+from .db.rag_repository import InMemoryRagRepository, PostgresRagRepository, RagRepository
 from .gateway.egress import EgressGuard
 from .gateway.executor import ChatGatewayExecutor
 from .gateway.multimodal import MultimodalStudioExecutor
@@ -39,6 +40,8 @@ from .gateway.router import (
     ProviderHealthTracker,
     RedisProviderHealthTracker,
 )
+from .rag.embeddings import EmbeddingAndRerankExecutor
+from .routes.agents_research import router as agents_research_router
 from .routes.auth import router as auth_router
 from .routes.chat import router as chat_router
 from .routes.conversations import router as conversations_router
@@ -62,6 +65,7 @@ def create_app(
     auth_repo: AuthRepository | None = None,
     chat_repo: ChatRepository | None = None,
     media_repo: MediaRepository | None = None,
+    rag_repo: RagRepository | None = None,
     r2_storage: R2StorageClient | None = None,
     scan_queue: ScanQueue | None = None,
     video_job_store: VideoJobStore | None = None,
@@ -87,6 +91,7 @@ def create_app(
         owned_repo: PostgresAuthRepository | None = None
         owned_chat_repo: PostgresChatRepository | None = None
         owned_media_repo: PostgresMediaRepository | None = None
+        owned_rag_repo: PostgresRagRepository | None = None
 
         active_repo = auth_repo
         if active_repo is None:
@@ -108,6 +113,14 @@ def create_app(
             else:
                 owned_media_repo = PostgresMediaRepository(active_cfg.database_url)
                 active_media_repo = owned_media_repo
+
+        active_rag_repo = rag_repo
+        if active_rag_repo is None:
+            if isinstance(active_repo, InMemoryAuthRepository):
+                active_rag_repo = InMemoryRagRepository()
+            else:
+                owned_rag_repo = PostgresRagRepository(active_cfg.database_url)
+                active_rag_repo = owned_rag_repo
 
         active_r2 = r2_storage
         if active_r2 is None:
@@ -275,10 +288,22 @@ def create_app(
             max_attempts=max(3, active_cfg.chat_max_failover_attempts),
         )
 
+        rag_embedder = EmbeddingAndRerankExecutor(
+            cfg=active_cfg,
+            catalog=provider_catalog,
+            health_tracker=active_health_tracker,
+            broker=active_broker,
+            egress=egress_guard,
+            provider_transport=provider_transport,
+            max_attempts=max(3, active_cfg.chat_max_failover_attempts),
+        )
+
         application.state.cfg = active_cfg
         application.state.auth_repo = active_repo
         application.state.chat_repo = active_chat_repo
         application.state.media_repo = active_media_repo
+        application.state.rag_repo = active_rag_repo
+        application.state.rag_embedder = rag_embedder
         application.state.r2_storage = active_r2
         application.state.scan_queue = active_scan_queue
         application.state.video_job_store = active_video_jobs
@@ -315,6 +340,8 @@ def create_app(
                 await owned_chat_repo.close()
             if owned_media_repo is not None:
                 await owned_media_repo.close()
+            if owned_rag_repo is not None:
+                await owned_rag_repo.close()
 
     application = FastAPI(
         title="VELQORA Gateway API",
@@ -384,6 +411,7 @@ def create_app(
     application.include_router(studios_image_router)
     application.include_router(studios_voice_router)
     application.include_router(studios_video_router)
+    application.include_router(agents_research_router)
     application.include_router(chat_router)
     return application
 

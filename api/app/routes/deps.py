@@ -20,10 +20,12 @@ from ..core.webauthn_service import WebAuthnService
 from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecord, UserRecord
 from ..db.chat_repository import ChatRepository
 from ..db.media_repository import MediaRepository
+from ..db.rag_repository import RagRepository
 from ..gateway.executor import ChatGatewayExecutor
 from ..gateway.multimodal import MultimodalStudioExecutor
 from ..gateway.registry import ProviderMetadata
 from ..gateway.router import ProviderHealthTracker
+from ..rag.embeddings import EmbeddingAndRerankExecutor
 from ..storage.r2_client import R2StorageClient
 from ..workers.clamav_scanner import ScanQueue
 from ..workers.video_worker import VideoJobStore
@@ -55,6 +57,16 @@ def get_chat_repo(request: Request) -> ChatRepository:
 def get_media_repo(request: Request) -> MediaRepository:
     repo: MediaRepository = request.app.state.media_repo
     return repo
+
+
+def get_rag_repo(request: Request) -> RagRepository:
+    repo: RagRepository = request.app.state.rag_repo
+    return repo
+
+
+def get_rag_embedder(request: Request) -> EmbeddingAndRerankExecutor:
+    embedder: EmbeddingAndRerankExecutor = request.app.state.rag_embedder
+    return embedder
 
 
 def get_r2_storage(request: Request) -> R2StorageClient:
