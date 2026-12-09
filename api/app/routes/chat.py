@@ -11,11 +11,13 @@ from fastapi import APIRouter, Depends, Header, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ..auth.virtual_keys import GatewayPrincipal
 from ..core.config import GatewaySettings
 from ..core.rate_limit import AuthRateLimiter, RateLimitExceededError
 from ..core.redaction import redact_string
 from ..db.auth_repository import AuthRepository
 from ..db.chat_repository import ChatMessageRecord, ChatRepository
+from ..db.virtual_keys_repository import VirtualKeysRepository
 from ..gateway.adapters import ChatMessage
 from ..gateway.executor import (
     CONTINUATION_SYSTEM_INSTRUCTION,
@@ -30,16 +32,17 @@ from ..gateway.router import (
     ModelCompatibilityError,
     UserActiveKey,
     evaluate_tier1_workspace_gate,
+    resolve_agent_mode,
 )
 from .deps import (
-    AuthenticatedSession,
     get_cfg,
     get_chat_executor,
+    get_chat_gateway_principal,
     get_chat_rate_limiter,
     get_chat_repo,
-    get_mfa_verified_session,
     get_provider_catalog,
     get_repo,
+    get_virtual_keys_repo,
 )
 
 router = APIRouter(tags=["Chat & Routing Gateway (Zone 3)"])
@@ -70,8 +73,8 @@ class ChatCompletionRequestBody(BaseModel):
     temperature: float | None = Field(default=None, ge=0.0, le=2.0)
     max_tokens: int | None = Field(default=None, ge=1, le=32768)
     agent_mode: str = Field(default="general", min_length=1, max_length=64)
-    privacy_shield: bool = False
-    allow_paid_escalation: bool = False
+    privacy_shield: bool | None = None
+    allow_paid_escalation: bool | None = None
     thread_id: str | None = None
     parent_message_id: str | None = None
     continue_message_id: str | None = None
@@ -157,10 +160,11 @@ def _compat_error_response(exc: ModelCompatibilityError, req_id: str) -> JSONRes
 async def create_chat_completion(
     body: ChatCompletionRequestBody,
     request: Request,
-    auth: Annotated[AuthenticatedSession, Depends(get_mfa_verified_session)],
+    auth: Annotated[GatewayPrincipal, Depends(get_chat_gateway_principal)],
     cfg: Annotated[GatewaySettings, Depends(get_cfg)],
     repo: Annotated[AuthRepository, Depends(get_repo)],
     chat_repo: Annotated[ChatRepository, Depends(get_chat_repo)],
+    vk_repo: Annotated[VirtualKeysRepository, Depends(get_virtual_keys_repo)],
     catalog: Annotated[dict[str, ProviderMetadata], Depends(get_provider_catalog)],
     limiter: Annotated[AuthRateLimiter, Depends(get_chat_rate_limiter)],
     executor: Annotated[ChatGatewayExecutor, Depends(get_chat_executor)],
@@ -170,6 +174,33 @@ async def create_chat_completion(
     """Execute Auto-routed chat completion or SSE stream with real-time failover & persistence."""
     req_id = _req_id(x_request_id)
     ip = _client_ip(request)
+
+    if auth.virtual_key is not None and auth.virtual_key.allowed_agent_modes is not None:
+        requested_mode = resolve_agent_mode(body.agent_mode).mode
+        allowed_canonical = {
+            resolve_agent_mode(m).mode for m in auth.virtual_key.allowed_agent_modes
+        }
+        if requested_mode not in allowed_canonical:
+            return JSONResponse(
+                status_code=403,
+                content={
+                    "error": {
+                        "code": "VIRTUAL_KEY_AGENT_MODE_FORBIDDEN",
+                        "message": (
+                            f"Virtual API key is not authorized for agent mode '{requested_mode}'"
+                        ),
+                        "request_id": req_id,
+                    }
+                },
+            )
+
+    prefs = await vk_repo.get_routing_preferences(auth.user.user_id)
+    # Zero-Burn Paid Escalation Guard: Auto Mode can escalate to Tier 4 ONLY when the user
+    # explicitly opted in via account routing settings (unless explicitly disabled per request).
+    effective_allow_paid = prefs.allow_paid_escalation and (body.allow_paid_escalation is not False)
+    effective_privacy_shield = (
+        prefs.privacy_shield if body.privacy_shield is None else body.privacy_shield
+    )
 
     try:
         await limiter.check_rate_limit(
@@ -230,8 +261,8 @@ async def create_chat_completion(
             model=body.model,
             agent_mode=body.agent_mode,
             extra_required_capabilities=extra_caps,
-            allow_paid_escalation=body.allow_paid_escalation,
-            privacy_shield=body.privacy_shield,
+            allow_paid_escalation=effective_allow_paid,
+            privacy_shield=effective_privacy_shield,
         )
     except ModelCompatibilityError as exc:
         return _compat_error_response(exc, req_id)
@@ -395,8 +426,8 @@ async def create_chat_completion(
                 model=body.model,
                 messages=normalized_messages,
                 agent_mode=body.agent_mode,
-                privacy_shield=body.privacy_shield,
-                allow_paid_escalation=body.allow_paid_escalation,
+                privacy_shield=effective_privacy_shield,
+                allow_paid_escalation=effective_allow_paid,
                 temperature=body.temperature,
                 max_tokens=body.max_tokens,
                 request_id=req_id,
@@ -428,8 +459,8 @@ async def create_chat_completion(
             model=body.model,
             messages=normalized_messages,
             agent_mode=body.agent_mode,
-            privacy_shield=body.privacy_shield,
-            allow_paid_escalation=body.allow_paid_escalation,
+            privacy_shield=effective_privacy_shield,
+            allow_paid_escalation=effective_allow_paid,
             temperature=body.temperature,
             max_tokens=body.max_tokens,
             request_id=req_id,

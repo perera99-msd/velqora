@@ -8,6 +8,12 @@ from typing import Annotated
 
 from fastapi import Depends, Header, HTTPException, Request, Response, status
 
+from ..auth.virtual_keys import (
+    GatewayPrincipal,
+    VirtualKeyRateLimiter,
+    authenticate_virtual_key_token,
+    extract_bearer_token,
+)
 from ..core.broker_client import BrokerClient
 from ..core.config import GatewaySettings
 from ..core.csrf import mint_csrf_token
@@ -21,6 +27,7 @@ from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecor
 from ..db.chat_repository import ChatRepository
 from ..db.media_repository import MediaRepository
 from ..db.rag_repository import RagRepository
+from ..db.virtual_keys_repository import VirtualKeysRepository
 from ..gateway.council import CouncilExecutor
 from ..gateway.executor import ChatGatewayExecutor
 from ..gateway.multimodal import MultimodalStudioExecutor
@@ -64,6 +71,16 @@ def get_media_repo(request: Request) -> MediaRepository:
 def get_rag_repo(request: Request) -> RagRepository:
     repo: RagRepository = request.app.state.rag_repo
     return repo
+
+
+def get_virtual_keys_repo(request: Request) -> VirtualKeysRepository:
+    repo: VirtualKeysRepository = request.app.state.virtual_keys_repo
+    return repo
+
+
+def get_virtual_key_rate_limiter(request: Request) -> VirtualKeyRateLimiter:
+    limiter: VirtualKeyRateLimiter = request.app.state.virtual_key_rate_limiter
+    return limiter
 
 
 def get_rag_embedder(request: Request) -> EmbeddingAndRerankExecutor:
@@ -282,3 +299,30 @@ async def require_recent_reauth(
             detail="Step-up re-authentication expired or invalid for this session",
         )
     return grant
+
+
+async def get_chat_gateway_principal(
+    request: Request,
+    cfg: Annotated[GatewaySettings, Depends(get_cfg)],
+    repo: Annotated[AuthRepository, Depends(get_repo)],
+    vk_repo: Annotated[VirtualKeysRepository, Depends(get_virtual_keys_repo)],
+    vk_rate_limiter: Annotated[VirtualKeyRateLimiter, Depends(get_virtual_key_rate_limiter)],
+) -> GatewayPrincipal:
+    """Authenticate POST /v1/chat/completions via Bearer uah_... OR MFA-verified session cookie."""
+    bearer = extract_bearer_token(request)
+    if bearer is not None:
+        return await authenticate_virtual_key_token(
+            raw_token=bearer,
+            required_scope="chat.completions",
+            auth_repo=repo,
+            vk_repo=vk_repo,
+            vk_rate_limiter=vk_rate_limiter,
+        )
+    sess = await get_current_session(request=request, cfg=cfg, repo=repo)
+    verified = await get_mfa_verified_session(auth=sess, repo=repo)
+    return GatewayPrincipal(
+        user=verified.user,
+        auth_type="session",
+        session=verified.session,
+        virtual_key=None,
+    )

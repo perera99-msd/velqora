@@ -62,7 +62,7 @@ class SecurityHeadersAndCsrfMiddleware(BaseHTTPMiddleware):
             is_virtual_gateway_call = (
                 path == "/v1/chat/completions"
                 and not has_session_cookie
-                and auth_header.startswith("Bearer vq_")
+                and auth_header.startswith(("Bearer uah_", "Bearer vq_"))
             )
             if not path.startswith(CSRF_EXEMPT_PREFIXES) and not is_virtual_gateway_call:
                 req_origin = _extract_request_origin(request)

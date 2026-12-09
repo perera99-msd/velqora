@@ -12,6 +12,11 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
+from .auth.virtual_keys import (
+    InMemoryVirtualKeyRateLimiter,
+    RedisVirtualKeyRateLimiter,
+    VirtualKeyRateLimiter,
+)
 from .core.broker_client import BrokerClient
 from .core.config import GatewaySettings, settings
 from .core.email import ConsoleEmailProvider, EmailProvider, MailpitEmailProvider
@@ -30,6 +35,11 @@ from .db.auth_repository import AuthRepository, InMemoryAuthRepository, Postgres
 from .db.chat_repository import ChatRepository, InMemoryChatRepository, PostgresChatRepository
 from .db.media_repository import InMemoryMediaRepository, MediaRepository, PostgresMediaRepository
 from .db.rag_repository import InMemoryRagRepository, PostgresRagRepository, RagRepository
+from .db.virtual_keys_repository import (
+    InMemoryVirtualKeysRepository,
+    PostgresVirtualKeysRepository,
+    VirtualKeysRepository,
+)
 from .gateway.council import CouncilExecutor
 from .gateway.egress import EgressGuard
 from .gateway.executor import ChatGatewayExecutor
@@ -55,6 +65,7 @@ from .routes.models import router as models_router
 from .routes.studios_image import router as studios_image_router
 from .routes.studios_video import router as studios_video_router
 from .routes.studios_voice import router as studios_voice_router
+from .routes.virtual_keys import router as virtual_keys_router
 from .sandbox.runner import SandboxRunner
 from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
 from .workers.clamav_scanner import InMemoryScanQueue, RedisScanQueue, ScanQueue
@@ -70,6 +81,8 @@ def create_app(
     chat_repo: ChatRepository | None = None,
     media_repo: MediaRepository | None = None,
     rag_repo: RagRepository | None = None,
+    virtual_keys_repo: VirtualKeysRepository | None = None,
+    virtual_key_rate_limiter: VirtualKeyRateLimiter | None = None,
     r2_storage: R2StorageClient | None = None,
     scan_queue: ScanQueue | None = None,
     video_job_store: VideoJobStore | None = None,
@@ -96,6 +109,7 @@ def create_app(
         owned_chat_repo: PostgresChatRepository | None = None
         owned_media_repo: PostgresMediaRepository | None = None
         owned_rag_repo: PostgresRagRepository | None = None
+        owned_vk_repo: PostgresVirtualKeysRepository | None = None
 
         active_repo = auth_repo
         if active_repo is None:
@@ -126,6 +140,14 @@ def create_app(
                 owned_rag_repo = PostgresRagRepository(active_cfg.database_url)
                 active_rag_repo = owned_rag_repo
 
+        active_vk_repo = virtual_keys_repo
+        if active_vk_repo is None:
+            if isinstance(active_repo, InMemoryAuthRepository):
+                active_vk_repo = InMemoryVirtualKeysRepository()
+            else:
+                owned_vk_repo = PostgresVirtualKeysRepository(active_cfg.database_url)
+                active_vk_repo = owned_vk_repo
+
         active_r2 = r2_storage
         if active_r2 is None:
             if active_cfg.r2_mode == "s3" and active_cfg.r2_endpoint_url:
@@ -145,8 +167,11 @@ def create_app(
         active_challenges = challenge_store
         active_key_test_limiter = key_test_rate_limiter
         active_chat_limiter = chat_rate_limiter
+        active_vk_limiter = virtual_key_rate_limiter
         active_health_tracker = health_tracker
         if isinstance(active_limiter, InMemoryAuthRateLimiter):
+            if active_vk_limiter is None:
+                active_vk_limiter = InMemoryVirtualKeyRateLimiter()
             if active_key_test_limiter is None:
                 active_key_test_limiter = InMemoryAuthRateLimiter(
                     window_seconds=active_cfg.key_test_rate_limit_window_seconds,
@@ -179,6 +204,7 @@ def create_app(
             or active_challenges is None
             or active_key_test_limiter is None
             or active_chat_limiter is None
+            or active_vk_limiter is None
             or active_health_tracker is None
             or active_scan_queue is None
             or active_video_jobs is None
@@ -225,6 +251,8 @@ def create_app(
                 active_scan_queue = RedisScanQueue(owned_redis)
             if active_video_jobs is None:
                 active_video_jobs = RedisVideoJobStore(owned_redis)
+            if active_vk_limiter is None:
+                active_vk_limiter = RedisVirtualKeyRateLimiter(owned_redis)
 
         active_turnstile = turnstile
         if active_turnstile is None:
@@ -319,6 +347,8 @@ def create_app(
         application.state.chat_repo = active_chat_repo
         application.state.media_repo = active_media_repo
         application.state.rag_repo = active_rag_repo
+        application.state.virtual_keys_repo = active_vk_repo
+        application.state.virtual_key_rate_limiter = active_vk_limiter
         application.state.rag_embedder = rag_embedder
         application.state.sandbox_runner = sandbox_runner
         application.state.council_executor = council_executor
@@ -360,6 +390,8 @@ def create_app(
                 await owned_media_repo.close()
             if owned_rag_repo is not None:
                 await owned_rag_repo.close()
+            if owned_vk_repo is not None:
+                await owned_vk_repo.close()
 
     application = FastAPI(
         title="VELQORA Gateway API",
@@ -432,6 +464,7 @@ def create_app(
     application.include_router(agents_research_router)
     application.include_router(agents_data_router)
     application.include_router(agents_council_router)
+    application.include_router(virtual_keys_router)
     application.include_router(chat_router)
     return application
 
