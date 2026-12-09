@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test("Sprint 6 platform key, quota and public status flow keeps secrets ephemeral", async ({ page }) => {
   let needsReauth = true;
+  const createdRequests: Array<Record<string, unknown>> = [];
   const keyItems: Array<Record<string, unknown>> = [];
   const seenResponseBodies: Array<{ method: string; body: string }> = [];
   await page.route("**/v1/**", async route => {
@@ -10,7 +11,7 @@ test("Sprint 6 platform key, quota and public status flow keeps secrets ephemera
     if (method === "GET" && url.pathname === "/v1/virtual-keys") return route.fulfill({ json: { virtual_keys: keyItems } });
     if (method === "POST" && url.pathname === "/v1/virtual-keys") {
       if (needsReauth) { needsReauth = false; return route.fulfill({ status: 403, json: { error: { code: "reauth_required", message: "Step-up re-authentication required" } } }); }
-      const body = request.postDataJSON(); const key = { virtual_key_id: "vk-1", name: body.name, key_prefix: "uah_test", scopes: body.scopes, rpm_limit: body.rpm_limit, status: "active", created_at: "2026-12-10T00:00:00Z", last_used_at: null };
+      const body = request.postDataJSON(); createdRequests.push(body); const key = { virtual_key_id: "vk-1", name: body.name, key_prefix: "uah_test", scopes: body.scopes, rpm_limit: body.rpm_limit, status: "active", created_at: "2026-12-10T00:00:00Z", last_used_at: null };
       keyItems.push(key); return route.fulfill({ status: 201, json: { ...key, token: "uah_test_ephemeral", secret_shown_once: true } });
     }
     if (method === "POST" && url.pathname === "/v1/auth/reauth") return route.fulfill({ json: { reauth_token: "reauth_test_token", csrf_token: "csrf_test_token", expires_in: 300 } });
@@ -26,11 +27,14 @@ test("Sprint 6 platform key, quota and public status flow keeps secrets ephemera
   await page.goto("/workspace/developer-keys");
   await expect(page.getByTestId("workspace-unlocked")).toBeVisible();
   await page.getByLabel("Key name").fill("CLI test key");
+  await page.getByLabel("Restrict key to Coding").check();
   await page.getByRole("button", { name: "Create key" }).click();
   await expect(page.getByRole("heading", { name: "Confirm your identity" })).toBeVisible();
   await page.getByLabel("Current password").fill("test-password-value");
   await page.getByRole("button", { name: "Verify & Continue" }).click();
   await expect(page.getByText("uah_test_ephemeral")).toBeVisible();
+  expect(createdRequests[0]?.allowed_agent_modes).toEqual(["coding"]);
+  await expect(page.getByText("curl", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
   await expect(page.getByText("uah_test_ephemeral")).toHaveCount(0);
   await page.getByRole("button", { name: "Revoke" }).click();
