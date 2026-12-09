@@ -21,11 +21,13 @@ from ..db.auth_repository import AuthRepository, ReauthGrantRecord, SessionRecor
 from ..db.chat_repository import ChatRepository
 from ..db.media_repository import MediaRepository
 from ..db.rag_repository import RagRepository
+from ..gateway.council import CouncilExecutor
 from ..gateway.executor import ChatGatewayExecutor
 from ..gateway.multimodal import MultimodalStudioExecutor
 from ..gateway.registry import ProviderMetadata
 from ..gateway.router import ProviderHealthTracker
 from ..rag.embeddings import EmbeddingAndRerankExecutor
+from ..sandbox.runner import SandboxRunner
 from ..storage.r2_client import R2StorageClient
 from ..workers.clamav_scanner import ScanQueue
 from ..workers.video_worker import VideoJobStore
@@ -67,6 +69,16 @@ def get_rag_repo(request: Request) -> RagRepository:
 def get_rag_embedder(request: Request) -> EmbeddingAndRerankExecutor:
     embedder: EmbeddingAndRerankExecutor = request.app.state.rag_embedder
     return embedder
+
+
+def get_sandbox_runner(request: Request) -> SandboxRunner:
+    runner: SandboxRunner = request.app.state.sandbox_runner
+    return runner
+
+
+def get_council_executor(request: Request) -> CouncilExecutor:
+    executor: CouncilExecutor = request.app.state.council_executor
+    return executor
 
 
 def get_r2_storage(request: Request) -> R2StorageClient:
