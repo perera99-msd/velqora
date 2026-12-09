@@ -19,6 +19,7 @@ SECRET_STRING_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"nvapi-[A-Za-z0-9_-]{8,}"),
     re.compile(r"thsk-[A-Za-z0-9_-]{8,}"),
     re.compile(r"vq_[A-Za-z0-9_-]{8,}"),
+    re.compile(r"uah_[A-Za-z0-9_-]+"),
     re.compile(r"(?i)(Bearer\s+)[A-Za-z0-9._~+/=-]+"),
     re.compile(r"(?i)((?:Authorization|Set-Cookie|Cookie)\s*[:=]\s*[\"']?)([^\r\n\"',}]+)"),
     re.compile(
@@ -55,6 +56,7 @@ SENSITIVE_KEY_TOKENS: tuple[str, ...] = (
 SAFE_METADATA_KEYS: frozenset[str] = frozenset(
     {
         "key_id",
+        "virtual_key_id",
         "key_version",
         "dek_version",
         "passkey_id",

@@ -44,6 +44,12 @@
       "must_contain": ["[REDACTED]"]
     },
     {
+      "name": "velqora_uah_prefix",
+      "input": "Hub virtual key uah_SENTINEL_0123456789abcdef rejected",
+      "must_not_contain": ["uah_SENTINEL_0123456789abcdef", "0123456789abcdef"],
+      "must_contain": ["[REDACTED]", "Hub virtual key"]
+    },
+    {
       "name": "bearer_token_case_insensitive",
       "input": "header: bearer eyJhbGciOiJFZERTQSJ9.eyJzdWIiOiJhcGkifQ.sig_xyz",
       "must_not_contain": ["eyJhbGciOiJFZERTQSJ9", "sig_xyz"],

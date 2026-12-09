@@ -128,6 +128,7 @@ class RouteExecutionMeta:
     agent_mode: str
     failover_count: int = 0
     recovered_midstream: bool = False
+    paid_escalation: bool = False
     failover_events: tuple[FailoverEvent, ...] = field(default_factory=tuple)
     provider_terms: dict[str, Any] | None = None
     delegation: dict[str, Any] | None = None
@@ -143,6 +144,7 @@ class RouteExecutionMeta:
             "agent_mode": self.agent_mode,
             "failover_count": self.failover_count,
             "recovered_midstream": self.recovered_midstream,
+            "paid_escalation": self.paid_escalation,
             "failover_events": [ev.to_dict() for ev in self.failover_events],
         }
         if self.provider_terms is not None:
@@ -442,6 +444,28 @@ class ChatGatewayExecutor:
             return None
         return build_provider_terms(meta.privacy_and_terms, meta.rate_limits)
 
+    def _is_paid_candidate(self, candidate: RouteCandidate) -> bool:
+        meta = self._catalog.get(candidate.provider_id)
+        return candidate.tier == "tier_4" or (meta is not None and meta.paid_only)
+
+    def _is_paid_escalation(self, model: str, candidate: RouteCandidate) -> bool:
+        is_auto = (model or "auto").strip().lower() == "auto"
+        return is_auto and self._is_paid_candidate(candidate)
+
+    def _bound_candidates(
+        self,
+        candidates: list[RouteCandidate],
+        *,
+        allow_paid_escalation: bool,
+    ) -> list[RouteCandidate]:
+        bounded = candidates[: self._max_attempts]
+        if allow_paid_escalation and not any(self._is_paid_candidate(c) for c in bounded):
+            for extra in candidates[self._max_attempts :]:
+                if self._is_paid_candidate(extra):
+                    bounded = [*bounded, extra]
+                    break
+        return bounded
+
     async def execute_completion(
         self,
         *,
@@ -481,7 +505,10 @@ class ChatGatewayExecutor:
             allow_paid_escalation=allow_paid_escalation,
             estimated_prompt_tokens=estimated_tokens,
         )
-        bounded = candidates[: self._max_attempts]
+        bounded = self._bound_candidates(
+            candidates,
+            allow_paid_escalation=allow_paid_escalation,
+        )
         if not bounded:
             raise ChatExecutionExhaustedError(
                 status_code=503,
@@ -562,6 +589,7 @@ class ChatGatewayExecutor:
                 agent_mode=agent_mode,
                 failover_count=len(failover_events),
                 recovered_midstream=False,
+                paid_escalation=self._is_paid_escalation(model, candidate),
                 failover_events=tuple(failover_events),
                 provider_terms=self._provider_terms_for(candidate.provider_id),
                 delegation=delegation,
@@ -620,7 +648,10 @@ class ChatGatewayExecutor:
             allow_paid_escalation=allow_paid_escalation,
             estimated_prompt_tokens=estimated_tokens,
         )
-        bounded = candidates[: self._max_attempts]
+        bounded = self._bound_candidates(
+            candidates,
+            allow_paid_escalation=allow_paid_escalation,
+        )
         if not bounded:
             raise ChatExecutionExhaustedError(
                 status_code=503,
@@ -727,6 +758,7 @@ class ChatGatewayExecutor:
             agent_mode=agent_mode,
             failover_count=len(failover_events),
             recovered_midstream=False,
+            paid_escalation=self._is_paid_escalation(model, active_candidate),
             failover_events=tuple(failover_events),
             provider_terms=self._provider_terms_for(active_candidate.provider_id),
             delegation=delegation,
@@ -847,6 +879,7 @@ class ChatGatewayExecutor:
                         agent_mode=agent_mode,
                         failover_count=len(failover_events),
                         recovered_midstream=True,
+                        paid_escalation=self._is_paid_escalation(model, next_candidate),
                         failover_events=tuple(failover_events),
                         provider_terms=self._provider_terms_for(next_candidate.provider_id),
                         delegation=delegation,
@@ -930,6 +963,7 @@ class ChatGatewayExecutor:
                 agent_mode=agent_mode,
                 failover_count=len(failover_events),
                 recovered_midstream=False,
+                paid_escalation=self._is_paid_escalation(model, active_candidate),
                 failover_events=tuple(failover_events),
                 provider_terms=self._provider_terms_for(active_candidate.provider_id),
                 delegation=delegation,

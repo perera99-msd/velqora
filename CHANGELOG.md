@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 6 (Part A)
+
+### Added
+- **Hub Virtual API Keys & Routing Preferences Schema (`20261209_0006`, `api/app/db/virtual_keys_repository.py`):** Added reversible Alembic migration provisioning `app.virtual_api_keys` (hash-only SHA-256 storage, `key_prefix`, `scopes`, `allowed_agent_modes`, `rpm_limit`, `expires_at`, `last_used_at`, `revoked_at`) and `app.user_preferences` (`allow_paid_escalation` default `false`, `privacy_shield` default `false`) with `web_role` CRUD grants, explicit `broker_role` `REVOKE ALL`, and `FORCE ROW LEVEL SECURITY` keyed on `user_id` (plus `app.current_virtual_key_hash` for Bearer lookup).
+- **Virtual Key Management, Dual `/v1` Gateway Auth & Per-Key RPM Limiter (`api/app/auth/virtual_keys.py`, `api/app/routes/virtual_keys.py`, `api/app/routes/{chat,models}.py`, `api/app/core/middleware.py`):** Implemented OpenAPI 3.1- and `mock-server`-synced `GET/POST /v1/virtual-keys` and `DELETE /v1/virtual-keys/{virtual_key_id}` (step-up `X-Reauth-Token` required, one-time `uah_...` display, `hmac.compare_digest` verification, `404` cross-tenant) and extended `POST /v1/chat/completions` (CSRF-exempt without cookies) and `GET /v1/models` to authenticate external clients via `Authorization: Bearer uah_...` with scope, `allowed_agent_modes`, expiry/revocation, and Redis per-key `rpm_limit` enforcement.
+- **Tier 3/4 Zero-Burn Paid Escalation & `uah_` Redaction (`api/app/gateway/{router,executor}.py`, `api/app/core/redaction.py`, `key-broker/app/core/redaction.py`, `tests/security/test_virtual_keys.py`):** Implemented `GET/PATCH /v1/settings/routing`, enforced account-level opt-in before Auto Mode can escalate to Tier 4 paid providers (always ranked strictly after free Tier 1–3 candidates and tagged `paid_escalation: true` in `velqora_meta`, while still allowing explicit manual Tier 4 model selection), added `uah_[A-Za-z0-9_-]+` scrubbing to both Zone 3 and Zone 4 redaction modules + shared vectors, and added virtual key lifecycle, Tier 4 escalation, contract, secret-hygiene, and live-Postgres RLS/Alembic tests.
+
 ## [Unreleased] - Sprint 5 (Part C)
 
 ### Added
