@@ -50,4 +50,5 @@ regexes = [
   '''CHANGE_ME_LOCAL_ONLY''',
   '''REDACTED_SECRET''',
   '''E2E_(?:SENTINEL|ROTATED)_KEY_''',
+  '''test-(?:google|groq)-key-soak-sentinel-''',
 ]
