@@ -19,7 +19,17 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Enable pgvector and create app.rag_documents and app.rag_chunks with FORCE RLS."""
-    op.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'vector') THEN
+                CREATE EXTENSION vector;
+            END IF;
+        END
+        $$;
+        """
+    )
 
     op.execute(
         """

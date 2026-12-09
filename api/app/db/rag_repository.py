@@ -277,7 +277,7 @@ class PostgresRagRepository:
                         VALUES (
                             CAST(:cid AS uuid), CAST(:did AS uuid), CAST(:uid AS uuid),
                             :cidx, :pnum, :heading, :content, :tok_est,
-                            CAST(:emb AS vector), CAST(:meta AS jsonb)
+                            CAST(CAST(:emb AS text) AS vector), CAST(:meta AS jsonb)
                         )
                         """
                     ),
@@ -382,14 +382,16 @@ class PostgresRagRepository:
                         """
                         SELECT c.chunk_id, c.document_id, d.title AS document_title,
                                c.chunk_index, c.page_number, c.section_heading, c.content,
-                               (1.0 - (c.embedding <=> CAST(:qvec AS vector))) AS similarity_score
+                               (
+                                   1.0 - (c.embedding <=> CAST(CAST(:qvec AS text) AS vector))
+                               ) AS similarity_score
                         FROM app.rag_chunks c
                         JOIN app.rag_documents d
                           ON d.document_id = c.document_id
                          AND d.user_id = CAST(:uid AS uuid)
                         WHERE c.user_id = CAST(:uid AS uuid)
-                          AND c.document_id = ANY(CAST(:dids AS uuid[]))
-                        ORDER BY c.embedding <=> CAST(:qvec AS vector) ASC
+                          AND c.document_id = ANY(CAST(CAST(:dids AS text[]) AS uuid[]))
+                        ORDER BY c.embedding <=> CAST(CAST(:qvec AS text) AS vector) ASC
                         LIMIT :lim
                         """
                     ),
@@ -401,13 +403,15 @@ class PostgresRagRepository:
                         """
                         SELECT c.chunk_id, c.document_id, d.title AS document_title,
                                c.chunk_index, c.page_number, c.section_heading, c.content,
-                               (1.0 - (c.embedding <=> CAST(:qvec AS vector))) AS similarity_score
+                               (
+                                   1.0 - (c.embedding <=> CAST(CAST(:qvec AS text) AS vector))
+                               ) AS similarity_score
                         FROM app.rag_chunks c
                         JOIN app.rag_documents d
                           ON d.document_id = c.document_id
                          AND d.user_id = CAST(:uid AS uuid)
                         WHERE c.user_id = CAST(:uid AS uuid)
-                        ORDER BY c.embedding <=> CAST(:qvec AS vector) ASC
+                        ORDER BY c.embedding <=> CAST(CAST(:qvec AS text) AS vector) ASC
                         LIMIT :lim
                         """
                     ),
