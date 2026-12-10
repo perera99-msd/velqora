@@ -74,6 +74,7 @@ from .routes.studios_image import router as studios_image_router
 from .routes.studios_video import router as studios_video_router
 from .routes.studios_voice import router as studios_voice_router
 from .routes.virtual_keys import router as virtual_keys_router
+from .routes.well_known import router as well_known_router
 from .sandbox.runner import SandboxRunner
 from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
 from .telemetry import AlertDispatcher
@@ -496,6 +497,7 @@ def create_app(
         )
 
     application.include_router(health_router)
+    application.include_router(well_known_router)
     application.include_router(auth_router)
     application.include_router(keys_router)
     application.include_router(models_router)

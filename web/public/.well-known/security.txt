@@ -1,6 +1,6 @@
 # RFC 9116 Security Disclosure Contact for VELQORA
-Contact: mailto:security@velqora.invalid
-Expires: 2027-12-31T23:59:59.000Z
+Contact: mailto:security@velqora.dev
+Expires: 2027-12-31T23:59:59Z
 Preferred-Languages: en
-Canonical: https://velqora.invalid/.well-known/security.txt
-Policy: https://github.com/perera99-msd/velqora/blob/main/SECURITY.md
+Canonical: https://velqora.dev/.well-known/security.txt
+Policy: https://github.com/perera99-msd/velqora/blob/main/docs/SECURITY.md
