@@ -21,6 +21,7 @@ from app.core.crypto import (
     encrypt_api_key,
     generate_dek,
 )
+from app.core.kill_switch import KillSwitchStore
 from app.core.kms import KmsProvider
 from app.core.secrets import SecretBytes, SecretStr
 
@@ -172,6 +173,8 @@ class VaultRepository(Protocol):
         actor: str,
         request_id: str,
     ) -> None: ...
+
+    async def list_user_audit(self, user_id: str) -> list[AuditLogEntry]: ...
 
 
 class PostgresVaultRepository:
@@ -573,6 +576,34 @@ class PostgresVaultRepository:
                 },
             )
 
+    async def list_user_audit(self, user_id: str) -> list[AuditLogEntry]:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            res = await conn.execute(
+                text(
+                    """
+                    SELECT event, user_id::text AS user_id, key_id::text AS key_id,
+                           actor, request_id, ts
+                    FROM vault.key_audit_log
+                    WHERE user_id = CAST(:uid AS uuid)
+                    ORDER BY ts DESC
+                    LIMIT 500
+                    """
+                ),
+                {"uid": user_id},
+            )
+            return [
+                AuditLogEntry(
+                    event=str(r.event),
+                    user_id=str(r.user_id),
+                    key_id=str(r.key_id) if r.key_id is not None else None,
+                    actor=str(r.actor),
+                    request_id=str(r.request_id),
+                    ts=r.ts,
+                )
+                for r in res.fetchall()
+            ]
+
 
 class InMemoryVaultRepository:
     """In-memory repository mirroring schema constraints, RLS isolation, and append-only log."""
@@ -772,6 +803,11 @@ class InMemoryVaultRepository:
             )
         )
 
+    async def list_user_audit(self, user_id: str) -> list[AuditLogEntry]:
+        items = [e for e in self.audit_log if e.user_id == user_id]
+        items.sort(key=lambda e: e.ts, reverse=True)
+        return items[:500]
+
 
 class BrokerVaultService:
     """Orchestrates KMS envelope encryption, lazy re-wrap, late decrypt, shred, and alerts."""
@@ -784,16 +820,22 @@ class BrokerVaultService:
         key_ref_resolver: Callable[[int | None], KeyRef],
         rate_monitor: DecryptRateMonitor,
         kill_switch_getter: Callable[[], bool],
+        kill_switch_store: KillSwitchStore | None = None,
     ) -> None:
         self._repo = repo
         self._kms = kms
         self._resolve_key_ref = key_ref_resolver
         self._rate_monitor = rate_monitor
         self._is_kill_switch_active = kill_switch_getter
+        self._kill_switch_store = kill_switch_store
 
-    def _assert_not_killed(self) -> None:
+    async def _assert_not_killed(self, *, provider_id: str | None = None) -> None:
         if self._is_kill_switch_active():
             raise KillSwitchActiveError("Key Broker kill-switch is active")
+        if self._kill_switch_store is not None:
+            ks = await self._kill_switch_store.get_state()
+            if ks.is_blocked(provider_id=provider_id):
+                raise KillSwitchActiveError("Key Broker kill-switch is active")
 
     async def _get_or_create_user_dek(self, user_id: str) -> tuple[SecretBytes, int, int]:
         current_ref = self._resolve_key_ref(None)
@@ -832,7 +874,7 @@ class BrokerVaultService:
         actor: str,
         request_id: str,
     ) -> dict[str, Any]:
-        self._assert_not_killed()
+        await self._assert_not_killed()
         key_id = str(uuid.uuid4())
         dek, key_version, dek_version = await self._get_or_create_user_dek(user_id)
         try:
@@ -883,7 +925,7 @@ class BrokerVaultService:
         actor: str,
         request_id: str,
     ) -> dict[str, Any]:
-        self._assert_not_killed()
+        await self._assert_not_killed()
         pair = await self._repo.get_vault_key(user_id=user_id, key_id=key_id)
         if pair is None:
             raise KeyNotFoundError("Key not found")
@@ -942,7 +984,7 @@ class BrokerVaultService:
         actor: str,
         request_id: str,
     ) -> dict[str, Any]:
-        self._assert_not_killed()
+        await self._assert_not_killed(provider_id=provider_id)
         await self._rate_monitor.record_decrypt(user_id=user_id, request_id=request_id)
 
         pair = await self._repo.get_vault_key(user_id=user_id, key_id=key_id)
@@ -1033,6 +1075,19 @@ class BrokerVaultService:
             actor=actor,
             request_id=request_id,
         )
+
+    async def list_user_audit(self, *, user_id: str) -> list[dict[str, Any]]:
+        entries = await self._repo.list_user_audit(user_id)
+        return [
+            {
+                "event": e.event,
+                "key_id": e.key_id,
+                "actor": e.actor,
+                "request_id": e.request_id,
+                "ts": e.ts.isoformat(),
+            }
+            for e in entries
+        ]
 
     async def _record_key_event_outcome(
         self,

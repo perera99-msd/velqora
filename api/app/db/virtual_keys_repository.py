@@ -85,6 +85,8 @@ class VirtualKeysRepository(Protocol):
         privacy_shield: bool | None = None,
     ) -> RoutingPreferencesRecord: ...
 
+    async def delete_all_user_virtual_keys(self, user_id: str) -> int: ...
+
 
 def _parse_str_tuple(raw: Any) -> tuple[str, ...]:
     if raw is None:
@@ -423,6 +425,19 @@ class PostgresVirtualKeysRepository:
                 updated_at=saved.updated_at,
             )
 
+    async def delete_all_user_virtual_keys(self, user_id: str) -> int:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            res = await conn.execute(
+                text("DELETE FROM app.virtual_api_keys WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            await conn.execute(
+                text("DELETE FROM app.user_preferences WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            return int(res.rowcount or 0)
+
 
 class InMemoryVirtualKeysRepository:
     """Deterministic in-memory repository for unit and security tests."""
@@ -528,3 +543,10 @@ class InMemoryVirtualKeysRepository:
         )
         self._prefs[user_id] = updated
         return updated
+
+    async def delete_all_user_virtual_keys(self, user_id: str) -> int:
+        ids = [k for k, v in self._keys.items() if v.user_id == user_id]
+        for k in ids:
+            self._keys.pop(k, None)
+        self._prefs.pop(user_id, None)
+        return len(ids)

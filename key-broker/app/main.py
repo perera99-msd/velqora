@@ -20,6 +20,11 @@ from app.core.anomaly import (
     WebhookAlertSink,
 )
 from app.core.config import BrokerSettings, settings
+from app.core.kill_switch import (
+    InMemoryKillSwitchStore,
+    KillSwitchStore,
+    RedisKillSwitchStore,
+)
 from app.core.kms import KmsProvider, build_kms_provider
 from app.core.logging import RequestLoggingMiddleware, configure_logging, redact_string
 from app.core.security import disable_core_dumps
@@ -37,6 +42,7 @@ def create_app(
     kms: KmsProvider | None = None,
     replay_store: ReplayStore | None = None,
     rate_monitor: DecryptRateMonitor | None = None,
+    kill_switch_store: KillSwitchStore | None = None,
 ) -> FastAPI:
     """Build the isolated Key Broker FastAPI app with optional test dependency overrides."""
     active_cfg = cfg or settings
@@ -61,6 +67,7 @@ def create_app(
 
         active_replay = replay_store
         active_monitor = rate_monitor
+        active_kill_switch = kill_switch_store
         if active_replay is None or active_monitor is None:
             owned_redis = aioredis.from_url(active_cfg.redis_url, decode_responses=True)
             if active_replay is None:
@@ -76,15 +83,21 @@ def create_app(
                     user_threshold=active_cfg.decrypt_rate_user_threshold,
                     global_threshold=active_cfg.decrypt_rate_global_threshold,
                 )
+            if active_kill_switch is None:
+                active_kill_switch = RedisKillSwitchStore(owned_redis)
+        if active_kill_switch is None:
+            active_kill_switch = InMemoryKillSwitchStore()
 
         application.state.replay_store = active_replay
         application.state.rate_monitor = active_monitor
+        application.state.kill_switch_store = active_kill_switch
         application.state.vault_service = BrokerVaultService(
             repo=active_repo,
             kms=active_kms,
             key_ref_resolver=active_cfg.get_key_ref,
             rate_monitor=active_monitor,
             kill_switch_getter=lambda: active_cfg.key_broker_kill_switch,
+            kill_switch_store=active_kill_switch,
         )
         try:
             yield

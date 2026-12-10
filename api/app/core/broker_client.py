@@ -15,7 +15,9 @@ from ..gateway.secrets import SecretStr
 from ..telemetry.context import TraceContextManager, get_current_trace_context
 from ..telemetry.metrics import REGISTRY
 
-ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test", "use"]
+ServiceScope = Literal[
+    "store", "replace", "unwrap", "delete", "shred", "test", "use", "audit", "kill_switch"
+]
 
 
 class BrokerClientError(RuntimeError):
@@ -124,6 +126,38 @@ class BrokerClient:
                 transport=self._transport,
             ) as client:
                 resp = await client.post(path, json=json_body, headers=headers)
+        except httpx.HTTPError as exc:
+            raise BrokerClientError(503, "BROKER_UNREACHABLE", "Key Broker unavailable") from exc
+
+        if resp.status_code >= 400:
+            code = "BROKER_ERROR"
+            msg = "Key Broker rejected request"
+            if resp.headers.get("content-type", "").startswith("application/json"):
+                try:
+                    err = resp.json().get("error", {})
+                    code = str(err.get("code", code))
+                    msg = str(err.get("message", msg))
+                except (ValueError, AttributeError):
+                    code = "BROKER_ERROR"
+            raise BrokerClientError(resp.status_code, code, msg)
+        return dict(resp.json())
+
+    async def _get(
+        self,
+        path: str,
+        *,
+        scope: ServiceScope,
+        request_id: str,
+    ) -> dict[str, Any]:
+        headers = self._mint_headers(scope, request_id)
+        try:
+            async with httpx.AsyncClient(
+                base_url=self._base_url,
+                timeout=5.0,
+                follow_redirects=False,
+                transport=self._transport,
+            ) as client:
+                resp = await client.get(path, headers=headers)
         except httpx.HTTPError as exc:
             raise BrokerClientError(503, "BROKER_UNREACHABLE", "Key Broker unavailable") from exc
 
@@ -266,4 +300,54 @@ class BrokerClient:
             scope="shred",
             request_id=request_id,
             json_body=None,
+        )
+
+    async def crypto_shred_user(
+        self,
+        *,
+        user_id: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        """Destroy user's wrapped DEK and vault key rows in Zone 4."""
+        return await self.shred_user(user_id=user_id, request_id=request_id)
+
+    async def list_user_audit(
+        self,
+        *,
+        user_id: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        """Retrieve non-secret vault audit log entries for GDPR data export."""
+        return await self._get(
+            f"/internal/v1/users/{user_id}/audit",
+            scope="audit",
+            request_id=request_id,
+        )
+
+    async def get_kill_switch(self, *, request_id: str) -> dict[str, Any]:
+        """Read current emergency kill-switch state from Zone 4 Key Broker."""
+        return await self._get(
+            "/internal/v1/kill-switch",
+            scope="kill_switch",
+            request_id=request_id,
+        )
+
+    async def set_kill_switch(
+        self,
+        *,
+        global_decrypt_disabled: bool,
+        disabled_providers: list[str],
+        reason: str,
+        request_id: str,
+    ) -> dict[str, Any]:
+        """Propagate emergency global/per-provider decrypt kill-switch to Zone 4 Key Broker."""
+        return await self._post(
+            "/internal/v1/kill-switch",
+            scope="kill_switch",
+            request_id=request_id,
+            json_body={
+                "global_decrypt_disabled": global_decrypt_disabled,
+                "disabled_providers": disabled_providers,
+                "reason": reason,
+            },
         )

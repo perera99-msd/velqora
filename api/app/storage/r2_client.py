@@ -75,6 +75,8 @@ class R2StorageClient(Protocol):
 
     async def delete_object(self, *, object_key: str) -> bool: ...
 
+    async def purge_user_objects(self, *, user_id: str) -> int: ...
+
     async def generate_presigned_get_url(
         self,
         *,
@@ -186,6 +188,25 @@ class Boto3R2StorageClient:
         )
         return True
 
+    async def purge_user_objects(self, *, user_id: str) -> int:
+        deleted = 0
+        for prefix in (f"users/{user_id}/", f"quarantine/{user_id}/"):
+            continuation: str | None = None
+            while True:
+                kwargs: dict[str, Any] = {"Bucket": self._bucket, "Prefix": prefix}
+                if continuation:
+                    kwargs["ContinuationToken"] = continuation
+                resp = await asyncio.to_thread(self._client.list_objects_v2, **kwargs)
+                for obj in resp.get("Contents", []):
+                    key = str(obj.get("Key", ""))
+                    if key:
+                        await self.delete_object(object_key=key)
+                        deleted += 1
+                if not resp.get("IsTruncated"):
+                    break
+                continuation = resp.get("NextContinuationToken")
+        return deleted
+
     async def generate_presigned_get_url(
         self,
         *,
@@ -273,6 +294,13 @@ class InMemoryR2StorageClient:
 
     async def delete_object(self, *, object_key: str) -> bool:
         return self._objects.pop(object_key, None) is not None
+
+    async def purge_user_objects(self, *, user_id: str) -> int:
+        prefixes = (f"users/{user_id}/", f"quarantine/{user_id}/")
+        keys_to_remove = [k for k in self._objects if k.startswith(prefixes)]
+        for k in keys_to_remove:
+            self._objects.pop(k, None)
+        return len(keys_to_remove)
 
     async def generate_presigned_get_url(
         self,

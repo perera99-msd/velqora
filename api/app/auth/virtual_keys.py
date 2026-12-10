@@ -164,10 +164,18 @@ async def authenticate_virtual_key_token(
         )
 
     user = await auth_repo.get_user_by_id(rec.user_id)
-    if user is None or not user.is_active:
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid virtual API key",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "account_suspended",
+                "message": "Account is suspended",
+            },
         )
 
     if required_scope not in rec.scopes:

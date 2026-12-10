@@ -154,6 +154,8 @@ class MediaRepository(Protocol):
         taken_down: bool = False,
     ) -> ContentReportRecord | None: ...
 
+    async def delete_all_user_assets(self, *, user_id: str) -> list[str]: ...
+
 
 class PostgresMediaRepository:
     """Async PostgreSQL repository enforcing explicit user_id predicates + FORCE RLS."""
@@ -497,6 +499,19 @@ class PostgresMediaRepository:
             )
             return self._row_to_report(res.fetchone())
 
+    async def delete_all_user_assets(self, *, user_id: str) -> list[str]:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            res = await conn.execute(
+                text(
+                    "DELETE FROM app.media_assets "
+                    "WHERE user_id = CAST(:uid AS uuid) "
+                    "RETURNING object_key"
+                ),
+                {"uid": user_id},
+            )
+            return [str(r.object_key) for r in res.fetchall() if r.object_key]
+
 
 class InMemoryMediaRepository:
     """Tenant-isolated in-memory media repository for deterministic unit/API tests."""
@@ -646,3 +661,15 @@ class InMemoryMediaRepository:
         )
         self._reports[rec.report_id] = rec
         return rec
+
+    async def delete_all_user_assets(self, *, user_id: str) -> list[str]:
+        a_ids = [k for k, v in self._assets.items() if v.user_id == user_id]
+        obj_keys: list[str] = []
+        for k in a_ids:
+            asset = self._assets.pop(k, None)
+            if asset is not None and asset.object_key:
+                obj_keys.append(asset.object_key)
+        r_ids = [k for k, v in self._reports.items() if v.user_id == user_id]
+        for k in r_ids:
+            self._reports.pop(k, None)
+        return obj_keys
