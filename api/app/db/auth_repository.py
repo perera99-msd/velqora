@@ -216,6 +216,10 @@ class AuthRepository(Protocol):
 
     async def list_key_metadata(self, user_id: str) -> list[KeyMetadataRecord]: ...
 
+    async def set_user_active(self, *, user_id: str, is_active: bool) -> UserRecord | None: ...
+
+    async def delete_user_account(self, user_id: str) -> bool: ...
+
 
 class PostgresAuthRepository:
     """Async PostgreSQL auth & metadata repository running strictly under web_role + RLS."""
@@ -338,6 +342,40 @@ class PostgresAuthRepository:
                 ),
                 {"uid": user_id},
             )
+
+    async def set_user_active(self, *, user_id: str, is_active: bool) -> UserRecord | None:
+        async with self._engine.begin() as conn:
+            res = await conn.execute(
+                text(
+                    """
+                    UPDATE app.users
+                    SET is_active = :active, updated_at = now()
+                    WHERE user_id = CAST(:uid AS uuid)
+                    RETURNING user_id::text, email, email_verified, is_active, created_at
+                    """
+                ),
+                {"uid": user_id, "active": is_active},
+            )
+            row = res.mappings().first()
+            if row is None:
+                return None
+            return UserRecord(
+                user_id=row["user_id"],
+                email=row["email"],
+                email_verified=row["email_verified"],
+                is_active=row["is_active"],
+                password_hash="",
+                created_at=row["created_at"],
+            )
+
+    async def delete_user_account(self, user_id: str) -> bool:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            res = await conn.execute(
+                text("DELETE FROM app.users WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            return int(res.rowcount or 0) > 0
 
     async def update_password_hash(self, *, user_id: str, password_hash: str) -> None:
         async with self._engine.begin() as conn:
@@ -1279,6 +1317,34 @@ class InMemoryAuthRepository:
             if km.user_id == user_id and km.status != "deleted"
         ]
         return rows
+
+    async def set_user_active(self, *, user_id: str, is_active: bool) -> UserRecord | None:
+        user = self.users.get(user_id)
+        if user is None:
+            return None
+        user.is_active = is_active
+        return user
+
+    async def delete_user_account(self, user_id: str) -> bool:
+        user = self.users.pop(user_id, None)
+        if user is None:
+            return False
+        self.users_by_email.pop(user.email, None)
+        self.totp_secrets.pop(user_id, None)
+        for pid in [k for k, v in self.passkeys.items() if v.user_id == user_id]:
+            self.passkeys.pop(pid, None)
+        removed_sids = {k for k, v in self.sessions.items() if v.user_id == user_id}
+        for sid in removed_sids:
+            self.sessions.pop(sid, None)
+        for sh in [k for k, sid in self.sessions_by_hash.items() if sid in removed_sids]:
+            self.sessions_by_hash.pop(sh, None)
+        for gh in [k for k, v in self.reauth_grants.items() if v.user_id == user_id]:
+            self.reauth_grants.pop(gh, None)
+        for th in [k for k, v in self.verification_tokens.items() if v.user_id == user_id]:
+            self.verification_tokens.pop(th, None)
+        for rh in [k for k, v in self.reset_tokens.items() if v.user_id == user_id]:
+            self.reset_tokens.pop(rh, None)
+        return True
 
 
 def utc_after(seconds: int) -> datetime:

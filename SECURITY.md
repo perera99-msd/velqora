@@ -23,8 +23,8 @@ VELQORA is architected around five isolated trust zones so no single layer compr
 
 **Please do NOT open public GitHub Issues for security vulnerabilities.**
 
-1. **Preferred Channel:** Submit a private report via GitHub **Security -> Advisories -> Report a vulnerability** on this repository, or consult `/.well-known/security.txt` (`web/public/.well-known/security.txt`).
-2. **Pre-Production Contact Placeholder:** `security@velqora.invalid` (replace with production security alias during Sprint 7 domain cutover).
+1. **Preferred Channel:** Submit a private report via GitHub **Security -> Advisories -> Report a vulnerability** on this repository, email `security@velqora.dev`, or consult `/.well-known/security.txt` ([`web/public/.well-known/security.txt`](web/public/.well-known/security.txt)).
+2. **Full Responsible Disclosure Policy & Safe Harbor:** See [`docs/SECURITY.md`](docs/SECURITY.md).
 3. **Include in Your Report:**
    - Affected component/trust zone (`web/`, `api/`, `key-broker/`, `registry/`, `infra/`).
    - Step-by-step reproduction or proof-of-concept using synthetic/non-production data only.

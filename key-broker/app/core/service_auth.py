@@ -16,9 +16,11 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PublicKey,
 )
 
-ServiceScope = Literal["store", "replace", "unwrap", "delete", "shred", "test", "use"]
+ServiceScope = Literal[
+    "store", "replace", "unwrap", "delete", "shred", "test", "use", "audit", "kill_switch"
+]
 VALID_SCOPES: frozenset[str] = frozenset(
-    {"store", "replace", "unwrap", "delete", "shred", "test", "use"}
+    {"store", "replace", "unwrap", "delete", "shred", "test", "use", "audit", "kill_switch"}
 )
 EXPECTED_AUD = "key-broker"
 EXPECTED_SUB = "api"

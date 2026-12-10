@@ -20,6 +20,11 @@ from .auth.virtual_keys import (
 from .core.broker_client import BrokerClient
 from .core.config import GatewaySettings, settings
 from .core.email import ConsoleEmailProvider, EmailProvider, MailpitEmailProvider
+from .core.kill_switch import (
+    InMemoryKillSwitchStore,
+    KillSwitchStore,
+    RedisKillSwitchStore,
+)
 from .core.logging import RequestLoggingMiddleware, configure_logging, redact_string
 from .core.middleware import SecurityHeadersAndCsrfMiddleware
 from .core.passwords import PasswordService
@@ -52,6 +57,8 @@ from .gateway.router import (
     RedisProviderHealthTracker,
 )
 from .rag.embeddings import EmbeddingAndRerankExecutor
+from .routes.account_privacy import router as account_privacy_router
+from .routes.admin import router as admin_router
 from .routes.agents_council import router as agents_council_router
 from .routes.agents_data import router as agents_data_router
 from .routes.agents_research import router as agents_research_router
@@ -67,6 +74,7 @@ from .routes.studios_image import router as studios_image_router
 from .routes.studios_video import router as studios_video_router
 from .routes.studios_voice import router as studios_voice_router
 from .routes.virtual_keys import router as virtual_keys_router
+from .routes.well_known import router as well_known_router
 from .sandbox.runner import SandboxRunner
 from .storage.r2_client import Boto3R2StorageClient, InMemoryR2StorageClient, R2StorageClient
 from .telemetry import AlertDispatcher
@@ -86,6 +94,7 @@ def create_app(
     rag_repo: RagRepository | None = None,
     virtual_keys_repo: VirtualKeysRepository | None = None,
     virtual_key_rate_limiter: VirtualKeyRateLimiter | None = None,
+    kill_switch_store: KillSwitchStore | None = None,
     r2_storage: R2StorageClient | None = None,
     scan_queue: ScanQueue | None = None,
     video_job_store: VideoJobStore | None = None,
@@ -298,9 +307,17 @@ def create_app(
             read_timeout=active_cfg.egress_read_timeout_seconds,
             total_timeout=active_cfg.egress_total_timeout_seconds,
         )
+        active_kill_switch = kill_switch_store
+        if active_kill_switch is None:
+            if owned_redis is not None:
+                active_kill_switch = RedisKillSwitchStore(owned_redis)
+            else:
+                active_kill_switch = InMemoryKillSwitchStore()
+
         auto_router = AutoRouter(
             catalog=provider_catalog,
             health_tracker=active_health_tracker,
+            kill_switch_store=active_kill_switch,
         )
         chat_executor = ChatGatewayExecutor(
             cfg=active_cfg,
@@ -360,6 +377,7 @@ def create_app(
 
         application.state.cfg = active_cfg
         application.state.egress = egress_guard
+        application.state.kill_switch_store = active_kill_switch
         application.state.alert_dispatcher = alert_dispatcher
         application.state.canary_runner = canary_runner
         application.state.auth_repo = active_repo
@@ -426,13 +444,19 @@ def create_app(
 
     @application.exception_handler(HTTPException)
     async def _http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
+        if isinstance(exc.detail, dict):
+            err_code = str(exc.detail.get("code", f"HTTP_{exc.status_code}"))
+            err_msg = redact_string(str(exc.detail.get("message", "")))
+        else:
+            err_code = f"HTTP_{exc.status_code}"
+            err_msg = redact_string(str(exc.detail))
         return JSONResponse(
             status_code=exc.status_code,
             headers=exc.headers,
             content={
                 "error": {
-                    "code": f"HTTP_{exc.status_code}",
-                    "message": redact_string(str(exc.detail)),
+                    "code": err_code,
+                    "message": err_msg,
                     "request_id": redact_string(request.headers.get("x-request-id", "")),
                 }
             },
@@ -473,6 +497,7 @@ def create_app(
         )
 
     application.include_router(health_router)
+    application.include_router(well_known_router)
     application.include_router(auth_router)
     application.include_router(keys_router)
     application.include_router(models_router)
@@ -485,6 +510,8 @@ def create_app(
     application.include_router(agents_data_router)
     application.include_router(agents_council_router)
     application.include_router(virtual_keys_router)
+    application.include_router(account_privacy_router)
+    application.include_router(admin_router)
     application.include_router(chat_router)
     application.include_router(status_router)
     return application

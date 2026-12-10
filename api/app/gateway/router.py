@@ -7,6 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
+from ..core.kill_switch import KillSwitchStore
 from .registry import ProviderMetadata
 
 MAX_RETRY_AFTER_SECONDS = 86400
@@ -527,9 +528,11 @@ class AutoRouter:
         *,
         catalog: dict[str, ProviderMetadata],
         health_tracker: ProviderHealthTracker,
+        kill_switch_store: KillSwitchStore | None = None,
     ) -> None:
         self._catalog = catalog
         self._health = health_tracker
+        self._kill_switch = kill_switch_store
 
     @staticmethod
     def _is_zero_training(meta: ProviderMetadata) -> bool:
@@ -695,9 +698,14 @@ class AutoRouter:
         # Pre-filter active eligible user keys & resolve Redis health state once per provider
         eligible_keys: list[tuple[UserActiveKey, ProviderMetadata, ProviderHealthState]] = []
         health_cache: dict[str, ProviderHealthState] = {}
+        ks_state = await self._kill_switch.get_state() if self._kill_switch is not None else None
+        if ks_state is not None and ks_state.global_decrypt_disabled:
+            return []
 
         for key in user_keys:
             if key.status != "active":
+                continue
+            if ks_state is not None and ks_state.is_provider_disabled(key.provider_id):
                 continue
             meta = self._catalog.get(key.provider_id)
             if meta is None:

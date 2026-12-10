@@ -18,6 +18,7 @@ from ..core.broker_client import BrokerClient
 from ..core.config import GatewaySettings
 from ..core.csrf import mint_csrf_token
 from ..core.email import EmailProvider
+from ..core.kill_switch import KillSwitchStore
 from ..core.passwords import PasswordService, hash_token
 from ..core.provider_tester import ProviderTester
 from ..core.rate_limit import AuthRateLimiter
@@ -131,6 +132,11 @@ def get_email_provider(request: Request) -> EmailProvider:
 def get_broker_client(request: Request) -> BrokerClient:
     client: BrokerClient = request.app.state.broker_client
     return client
+
+
+def get_kill_switch_store(request: Request) -> KillSwitchStore:
+    store: KillSwitchStore = request.app.state.kill_switch_store
+    return store
 
 
 def get_webauthn(request: Request) -> WebAuthnService:
@@ -254,10 +260,18 @@ async def get_current_session(
             detail="Session timed out due to inactivity",
         )
     user = await repo.get_user_by_id(sess.user_id)
-    if user is None or not user.is_active:
+    if user is None:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Authentication required",
+        )
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "account_suspended",
+                "message": "Account is suspended",
+            },
         )
     await repo.touch_session(session_id=sess.session_id, user_id=sess.user_id)
     return AuthenticatedSession(session=sess, user=user)
@@ -286,7 +300,10 @@ async def require_recent_reauth(
     if not x_reauth_token:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Step-up re-authentication required",
+            detail={
+                "code": "reauth_required",
+                "message": "Step-up re-authentication required",
+            },
         )
     grant = await repo.get_valid_reauth_grant(
         user_id=auth.user.user_id,
@@ -296,7 +313,10 @@ async def require_recent_reauth(
     if grant is None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Step-up re-authentication expired or invalid for this session",
+            detail={
+                "code": "reauth_required",
+                "message": "Step-up re-authentication expired or invalid for this session",
+            },
         )
     return grant
 

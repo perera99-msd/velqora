@@ -61,6 +61,14 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       {
+        source: "/.well-known/security.txt",
+        headers: [
+          { key: "Content-Type", value: "text/plain; charset=utf-8" },
+          { key: "Cache-Control", value: "public, max-age=3600" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+        ],
+      },
+      {
         source: "/artifact-viewer/:path*",
         headers: artifactViewerHeaders,
       },
