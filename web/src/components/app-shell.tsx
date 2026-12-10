@@ -3,11 +3,22 @@
 import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Activity, KeyRound, LayoutGrid, LogOut, Shield, UserCheck, Wrench } from "lucide-react";
+import {
+  Activity,
+  KeyRound,
+  LayoutGrid,
+  Lock,
+  LogOut,
+  Shield,
+  ShieldAlert,
+  UserCheck,
+  Wrench,
+} from "lucide-react";
 import { apiClient } from "@/lib/api/client";
 import { Button } from "@/components/ui/button";
 import { ThemeToggleButton } from "@/components/theme-provider";
 import { cn } from "@/lib/utils";
+import { CookieConsentBanner } from "@/components/legal/CookieConsentBanner";
 import { ProviderStatusBanner } from "@/components/status/ProviderStatusBanner";
 
 const NAV_ITEMS = [
@@ -15,7 +26,9 @@ const NAV_ITEMS = [
   { href: "/workspace", label: "Workspace", icon: LayoutGrid },
   { href: "/workspace/developer-keys", label: "Developer keys", icon: KeyRound },
   { href: "/workspace/quota", label: "Quota", icon: Activity },
+  { href: "/workspace/privacy", label: "Privacy", icon: Lock },
   { href: "/workspace/ops", label: "Ops", icon: Wrench },
+  { href: "/workspace/admin", label: "Admin", icon: ShieldAlert },
   { href: "/status", label: "Status", icon: Activity },
   { href: "/settings/security", label: "Security & MFA", icon: Shield },
   { href: "/auth/login", label: "Sign In", icon: UserCheck },
@@ -102,6 +115,42 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {pathname?.startsWith("/workspace") && <ProviderStatusBanner />}
         {children}
       </main>
+
+      <CookieConsentBanner />
+
+      <footer className="border-t border-zinc-200 bg-white/80 px-4 py-6 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950/80 dark:text-zinc-300 sm:px-6">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-4">
+          <p className="font-medium">
+            VELQORA — Zero-Trust BYOK AI Hub (One Universe. Infinite Intelligence.)
+          </p>
+          <nav aria-label="Legal and compliance footer" className="flex flex-wrap items-center gap-4">
+            <Link
+              href="/legal/privacy"
+              className="font-medium underline underline-offset-2 hover:text-zinc-950 dark:hover:text-zinc-50"
+            >
+              Privacy Policy
+            </Link>
+            <Link
+              href="/legal/terms"
+              className="font-medium underline underline-offset-2 hover:text-zinc-950 dark:hover:text-zinc-50"
+            >
+              Terms of Service
+            </Link>
+            <Link
+              href="/status"
+              className="font-medium underline underline-offset-2 hover:text-zinc-950 dark:hover:text-zinc-50"
+            >
+              System Status
+            </Link>
+            <a
+              href="/.well-known/security.txt"
+              className="font-medium underline underline-offset-2 hover:text-zinc-950 dark:hover:text-zinc-50"
+            >
+              security.txt
+            </a>
+          </nav>
+        </div>
+      </footer>
     </div>
   );
 }

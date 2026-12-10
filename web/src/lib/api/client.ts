@@ -248,6 +248,104 @@ export class VelqoraApiClient {
     return parsed as T;
   }
 
+  async requestBlob(
+    path: string,
+    init: {
+      method?: string;
+      includeReauth?: boolean;
+      allowReauthRetry?: boolean;
+    } = {}
+  ): Promise<{ blob: Blob; filename: string }> {
+    const method = (init.method ?? "GET").toUpperCase();
+    const headers: Record<string, string> = {
+      Accept: "application/zip, application/octet-stream, application/json",
+    };
+
+    if (STATE_CHANGING_METHODS.has(method)) {
+      const csrf = this.getCsrfToken();
+      if (csrf) {
+        headers["X-CSRF-Token"] = csrf;
+      }
+    }
+
+    if (init.includeReauth && this.reauthToken) {
+      headers["X-Reauth-Token"] = this.reauthToken;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, {
+        method,
+        headers,
+        credentials: "include",
+      });
+    } catch {
+      throw new ApiError({
+        status: 0,
+        code: "NETWORK_ERROR",
+        message: "Unable to reach the VELQORA server. Please try again.",
+      });
+    }
+
+    const retryHeader = response.headers.get("retry-after");
+    const retryAfter = retryHeader ? Number.parseInt(retryHeader, 10) : null;
+
+    if (!response.ok) {
+      let parsed: unknown = null;
+      const contentType = response.headers.get("content-type") ?? "";
+      if (contentType.includes("application/json")) {
+        try {
+          parsed = await response.json();
+        } catch {
+          parsed = null;
+        }
+      }
+      const errBody = (parsed ?? {}) as ApiErrorBody;
+      const code = errBody.error?.code ?? `HTTP_${response.status}`;
+      const message =
+        errBody.error?.message ??
+        errBody.detail ??
+        "Request could not be completed.";
+      const needsReauth = isReauthError(response.status, code, message);
+
+      if (
+        needsReauth &&
+        init.allowReauthRetry !== false &&
+        this.reauthHandler !== null
+      ) {
+        this.reauthToken = null;
+        const freshToken = await this.reauthHandler();
+        if (freshToken) {
+          this.reauthToken = freshToken;
+          return this.requestBlob(path, {
+            ...init,
+            includeReauth: true,
+            allowReauthRetry: false,
+          });
+        }
+      }
+
+      throw new ApiError({
+        status: response.status,
+        code,
+        message,
+        retryAfter: Number.isNaN(retryAfter) ? null : retryAfter,
+        reauthRequired: needsReauth,
+        missingCapabilities: errBody.error?.missing_capabilities ?? [],
+        compatibleModels: errBody.error?.compatible_models ?? [],
+        autoModeAvailable: errBody.error?.auto_mode_available ?? false,
+      });
+    }
+
+    const disposition = response.headers.get("content-disposition") ?? "";
+    const match = /filename="?([^";]+)"?/i.exec(disposition);
+    const filename = match?.[1]?.trim() || "velqora-gdpr-export.zip";
+    return {
+      blob: await response.blob(),
+      filename,
+    };
+  }
+
   // --- Auth ---
 
   signup(body: SignupRequest): Promise<GenericMessageResponse> {

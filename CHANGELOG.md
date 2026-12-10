@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 7 (Part C)
+
+### Added
+- **Launch Legal Pack & Cookie Consent Banner (`web/src/app/legal/{privacy,terms}/page.tsx`, `web/src/components/legal/`, `web/src/lib/cookie-consent.ts`, `web/src/components/app-shell.tsx`):** Added public, login-free Privacy Policy (detailing Zone 4 write-only key storage, zero prompt/key training, EU/UK/EEA vs. non-EEA provider terms, and GDPR rights) and Terms of Service (BYOK responsibility, third-party provider badge compliance, acceptable use), linked from `AppShell` footer alongside `/status` and `/.well-known/security.txt`, plus an accessible zero-dark-pattern `CookieConsentBanner` offering equal-weight **Essential Only** and **Accept All** buttons persisting strictly `{ essential: true, analytics }` booleans without storing secrets or writing on mount.
+- **Account Privacy, GDPR Export & Crypto-Shred UI + Admin Console (`web/src/lib/account-privacy.ts`, `web/src/lib/api/client.ts`, `web/src/components/settings/AccountPrivacyPanel.tsx`, `web/src/components/ops/AdminControlsPanel.tsx`, `web/src/app/workspace/{privacy,admin}/page.tsx`):** Extended `VelqoraApiClient` with step-up re-auth-aware `requestBlob`, built 1-click GDPR ZIP export + irreversible `"DELETE MY ACCOUNT"` crypto-shred confirmation modal on `/workspace/privacy`, and built the ops/admin Kill Switch & User Suspension console on `/workspace/admin` with explicit `403` restricted state.
+- **Sprint 7 Vitest, `axe-core` & Playwright E2E Suites (`web/tests/sprint7-legal-and-privacy.test.tsx`, `web/tests/e2e/sprint7-launch-compliance.spec.ts`):** Added unit/state coverage, Light/Dark WCAG 2.1 AA `axe-core` checks across legal views, cookie banner, crypto-shred modal, and admin controls, plus full end-to-end Playwright verification of cookie dismissal, legal navigation, step-up re-auth GDPR ZIP export, `"DELETE MY ACCOUNT"` crypto-shred redirect, and zero Web Storage/DOM secret leakage.
+
 ## [Unreleased] - Sprint 7 (Part B)
 
 ### Added
