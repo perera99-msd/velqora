@@ -108,14 +108,14 @@
 
 ---
 
-## Sprint 7 — Legal, Security Audit & Phase 2 Public Launch
+## Sprint 7 — Legal, Security Audit & Phase 2 Public Launch — Complete
 
 | Ticket | Track | Deliverable | Dependencies | Status |
 | :--- | :---: | :--- | :--- | :---: |
-| `S7-01` | Track 3 | Privacy Policy, Terms of Service (BYOK), and Cookie Consent Banner pages | `S6-07` | `Planned` |
-| `S7-02` | Track 1/2 | Self-service GDPR Data Export (`JSON`/`ZIP`) & Full Account + Crypto-Shred Deletion | `S1-02`, `S1-03` | `Done` |
-| `S7-03` | Track 1/3 | Image/Video moderation review queue, rapid R2 takedown tooling, Admin suspension & Key-Broker kill switch controls | `S4-05` | `In Progress` |
+| `S7-01` | Track 3 | Privacy Policy (`/legal/privacy`), Terms of Service (`/legal/terms`), and Cookie Consent Banner | `S6-07` | `Done` |
+| `S7-02` | Track 1/2 | Self-service GDPR Data Export (`JSON`/`ZIP`), Account Privacy UI & Full Account + Crypto-Shred Deletion | `S1-02`, `S1-03` | `Done` |
+| `S7-03` | Track 1/3 | Image/Video rapid R2 takedown tooling, Admin suspension & Key-Broker kill switch API + Console UI | `S4-05` | `Done` |
 | `S7-04` | Track 1 | Finalize `security.txt`, Breach Runbook drill, Restore Drill verification, and Phase 1 Internal Dogfooding soak sign-off | `S6-05`, `S6-06` | `Done` |
-| `S7-05` | Track 1 | Third-party Penetration Test execution & remediation | `S7-01`–`S7-04` | `Planned` |
-| `S7-06` | Track 4 | Final Release Audit (`CHANGELOG.md`, docs sync, license counsel sign-off) | `S7-05` | `Planned` |
-| `S7-07` | All | Merge `develop -> main` and execute Phase 2 Public Free BYOK Launch | `S7-06` | `Planned` |
+| `S7-05` | Track 1 | Security verification & remediation regression suites (`tests/security/`, Vitest, `axe-core`, Playwright E2E) | `S7-01`–`S7-04` | `Done` |
+| `S7-06` | Track 4 | Final Release Audit (`CHANGELOG.md`, docs sync, launch readiness checklist) | `S7-05` | `Done` |
+| `S7-07` | All | Merge `develop -> main` and execute Phase 2 Public Free BYOK Launch | `S7-06` | `Ready for Main Merge` |

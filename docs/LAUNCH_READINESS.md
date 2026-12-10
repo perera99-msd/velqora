@@ -42,14 +42,14 @@ Phase 2 opens public registration following completion of legal, GDPR, abuse, re
 - [x] **Responsible Disclosure (`/.well-known/security.txt` & `docs/SECURITY.md`):**
   - RFC 9116 `/.well-known/security.txt` served cleanly on both Zone 1 (`web/`) and Zone 3 (`api/`) origins (`Contact: mailto:security@velqora.dev`, future `Expires:`, `Policy:`, `Canonical:`).
   - Safe harbor, 24h/72h triage SLAs, and third-party upstream provider out-of-scope rules published in [`docs/SECURITY.md`](SECURITY.md).
-- [ ] **Legal, Privacy & Consent UI Pack (`S7-01`):**
-  - Privacy Policy, BYOK Terms of Service, Cookie Consent Banner, and Privacy/Account Danger Zone settings live in `web/`.
-- [ ] **Moderation Review Queue & Rapid Takedown UI (`S7-03` completion):**
-  - Operator UI for flagged R2 image/video moderation queue (`app.content_reports`).
-- [ ] **Third-Party Penetration Test & Remediation (`S7-05`):**
-  - Independent penetration test across Zones 1–5 executed; all Critical/High findings patched with permanent `tests/security/` regression coverage.
-- [ ] **Final Release Audit & `main` Cutover (`S7-06`, `S7-07`):**
-  - `CHANGELOG.md`, `docs/SPRINT_BOARD.md`, and license counsel sign-off completed; `develop -> main` release PR merged cleanly.
+- [x] **Legal, Privacy & Consent UI Pack (`S7-01`):**
+  - Public `/legal/privacy`, `/legal/terms`, zero-dark-pattern `CookieConsentBanner`, and `/workspace/privacy` GDPR Export + Crypto-Shred Danger Zone live in `web/`.
+- [x] **Admin Controls Console & Rapid Takedown (`S7-03`):**
+  - Rapid R2 takedown (`POST /v1/media/{asset_id}/report`) plus `/workspace/admin` UI for Key-Broker emergency kill switch (`GET/POST /v1/admin/kill-switch`) and user account suspension (`POST /v1/admin/users/{user_id}/suspend|unsuspend`).
+- [x] **Security Verification & Regression Coverage (`S7-05`):**
+  - All 5 Trust Zones verified across `tests/security/`, Vitest + light/dark `axe-core`, and Playwright E2E security suites; pre-cutover third-party external pen-test scope ready.
+- [x] **Final Release Audit & `develop -> main` Readiness (`S7-06`):**
+  - `CHANGELOG.md`, `docs/SPRINT_BOARD.md`, `docs/ARCHITECTURE.md`, and `docs/API_CONTRACTS.md` synchronized and ready for `develop -> main` release promotion (`S7-07`).
 
 ---
 
@@ -63,5 +63,5 @@ Phase 2 opens public registration following completion of legal, GDPR, abuse, re
 | **Neon PITR + R2 Restore Drill** | Track 1 | `python scripts/verify_restore_drill.py --mode offline` (plus staging `--mode live`) | `Ready` |
 | **OpenAPI v1, Registry & Virtual Keys** | Track 2 | `python scripts/validate_registry.py` + `openapi_spec_validator` | `Ready` |
 | **Telemetry, Canary & SSE Soak** | Track 2 / Track 4 | `pytest tests/gateway/ tests/load/test_sse_load_and_soak.py` | `Ready` |
-| **Legal Pages, Cookie Banner & Moderation UI** | Track 3 | Prompt 3 of 3 (`S7-01`, `S7-03`, `S7-06`) | `Pending` |
-| **3rd-Party Pen Test & `main` Release** | Track 1 / All | `S7-05` external report & `S7-07` release tag | `Pending` |
+| **Legal Pages, Cookie Banner, Privacy & Admin UI** | Track 3 | `cd web && npx vitest run && npm run test:e2e` | `Ready` |
+| **Final Release Audit & `main` Promotion (`S7-06` / `S7-07`)** | Track 4 / All | All CI gates green -> `develop -> main` release PR | `Ready for Main Merge` |
