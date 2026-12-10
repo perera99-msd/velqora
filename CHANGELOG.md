@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 7 (Part A)
+
+### Added
+- **Self-Service GDPR Data Export & Full Account Crypto-Shred Deletion (`api/app/routes/account_privacy.py`, `api/app/db/*_repository.py`, `api/app/storage/r2_client.py`, `key-broker/app/routes/internal_keys.py`):** Added OpenAPI 3.1- and `mock-server`-synced `POST /v1/account/export` (step-up re-auth-gated tenant-isolated `velqora-gdpr-export.zip` with `profile.json`, `keys_metadata.json`, `conversations.json`, `documents.json`, `media_assets.json`, `virtual_keys.json`, and `audit_log.json` containing zero plaintext keys, DEKs, password hashes, or tokens) and `POST /v1/account/delete` (step-up re-auth + `"DELETE MY ACCOUNT"` confirmation, destroying the user's DEK & vault rows in `key-broker/` first, purging R2 `users/` & `quarantine/` prefixes, deleting all tenant DB rows, revoking sessions, clearing cookies, and emitting an immutable zero-PII `crypto_shred_account` audit log).
+- **Admin Abuse Suspension & Emergency Key-Broker Kill Switch (`api/app/routes/admin.py`, `api/app/core/kill_switch.py`, `key-broker/app/core/kill_switch.py`, `api/app/routes/deps.py`, `api/app/auth/virtual_keys.py`, `api/app/gateway/router.py`):** Added ops/admin-gated `POST /v1/admin/users/{user_id}/suspend`, `POST /v1/admin/users/{user_id}/unsuspend`, and `GET/POST /v1/admin/kill-switch` (`403` for non-admin users), enforcing immediate `403 account_suspended` on both session cookies and `uah_...` virtual keys, and synchronizing global and per-provider kill-switch state to immediately block `unwrap_for_call` in `key-broker/` (`503 kill_switch_active`) and route around disabled providers in `AutoRouter`.
+- **GDPR, Crypto-Shred & Admin Control Security Suites (`tests/security/test_gdpr_and_crypto_shred.py`, `tests/security/test_admin_controls.py`):** Added end-to-end security tests covering step-up re-auth enforcement, cross-tenant ZIP isolation, zero-secret export hygiene, DEK crypto-shred fail-closed `unwrap_for_call`, R2/DB/session purge, non-admin `403` RBAC, immediate session & virtual-key suspension blocking, and per-provider/global Key-Broker kill switch enforcement.
+
 ## [Unreleased] - Sprint 6 (Part C)
 
 ### Added
