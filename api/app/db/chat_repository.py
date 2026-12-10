@@ -259,6 +259,8 @@ class ChatRepository(Protocol):
         metadata_json: dict[str, Any] | None = None,
     ) -> ChatMessageRecord | None: ...
 
+    async def delete_all_user_data(self, *, user_id: str) -> int: ...
+
 
 class PostgresChatRepository:
     """Async PostgreSQL chat repository running under web_role + explicit user_id + RLS."""
@@ -968,6 +970,23 @@ class PostgresChatRepository:
             metadata_json=metadata_json,
         )
 
+    async def delete_all_user_data(self, *, user_id: str) -> int:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            r_msg = await conn.execute(
+                text("DELETE FROM app.chat_messages WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            r_thr = await conn.execute(
+                text("DELETE FROM app.chat_threads WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            r_fld = await conn.execute(
+                text("DELETE FROM app.chat_folders WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            return int(r_msg.rowcount or 0) + int(r_thr.rowcount or 0) + int(r_fld.rowcount or 0)
+
 
 class InMemoryChatRepository:
     """Tenant-isolated in-memory chat repository for deterministic unit/API tests."""
@@ -1271,3 +1290,15 @@ class InMemoryChatRepository:
             status="completed",
             metadata_json=metadata_json,
         )
+
+    async def delete_all_user_data(self, *, user_id: str) -> int:
+        m_ids = [k for k, v in self._messages.items() if v.user_id == user_id]
+        t_ids = [k for k, v in self._threads.items() if v.user_id == user_id]
+        f_ids = [k for k, v in self._folders.items() if v.user_id == user_id]
+        for k in m_ids:
+            self._messages.pop(k, None)
+        for k in t_ids:
+            self._threads.pop(k, None)
+        for k in f_ids:
+            self._folders.pop(k, None)
+        return len(m_ids) + len(t_ids) + len(f_ids)

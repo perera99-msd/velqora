@@ -157,6 +157,8 @@ class RagRepository(Protocol):
 
     async def list_documents(self, *, user_id: str) -> list[RagDocumentRecord]: ...
 
+    async def delete_all_user_documents(self, *, user_id: str) -> int: ...
+
     async def get_document(
         self,
         *,
@@ -431,6 +433,15 @@ class PostgresRagRepository:
                 for r in res.fetchall()
             ]
 
+    async def delete_all_user_documents(self, *, user_id: str) -> int:
+        async with self._engine.begin() as conn:
+            await self._set_rls_user(conn, user_id)
+            res = await conn.execute(
+                text("DELETE FROM app.rag_documents WHERE user_id = CAST(:uid AS uuid)"),
+                {"uid": user_id},
+            )
+            return int(res.rowcount or 0)
+
 
 @dataclass
 class _StoredChunk:
@@ -564,3 +575,10 @@ class InMemoryRagRepository:
             )
         matches.sort(key=lambda m: (-m.similarity_score, m.chunk_index))
         return matches[:clamped_k]
+
+    async def delete_all_user_documents(self, *, user_id: str) -> int:
+        d_ids = [k for k, v in self._docs.items() if v.user_id == user_id]
+        for k in d_ids:
+            self._docs.pop(k, None)
+        self._chunks = [c for c in self._chunks if c.user_id != user_id]
+        return len(d_ids)
