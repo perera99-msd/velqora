@@ -30,6 +30,23 @@ paths:
               schema:
                 $ref: "#/components/schemas/HealthResponse"
 
+  /.well-known/security.txt:
+    get:
+      tags: ["Security & Disclosure"]
+      summary: RFC 9116 responsible disclosure security.txt metadata
+      security: []
+      responses:
+        "200":
+          description: RFC 9116 compliant security contact and disclosure policy
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+          content:
+            text/plain:
+              schema:
+                type: string
+
   /v1/status/providers:
     get:
       summary: Public provider health & Canary status feed

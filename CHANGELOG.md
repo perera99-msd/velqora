@@ -5,6 +5,13 @@ All notable changes to **VELQORA** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] - Sprint 7 (Part B)
+
+### Added
+- **RFC 9116 `/.well-known/security.txt` on API & Web (`api/app/routes/well_known.py`, `api/app/main.py`, `web/public/.well-known/security.txt`, `web/next.config.ts`, `docs/openapi/v1.yaml`):** Served matching `text/plain; charset=utf-8` (`Cache-Control: public, max-age=3600`) disclosure metadata (`security@velqora.dev`, future UTC `Expires`, `Canonical`, and `Policy`) across both API and web origins, synced with OpenAPI 3.1 and root `SECURITY.md`.
+- **Responsible Disclosure Policy, Breach Runbook & Launch Readiness (`docs/SECURITY.md`, `docs/SECURITY_BREACH_RUNBOOK.md`, `docs/LAUNCH_READINESS.md`):** Documented safe harbor, triage SLAs, and third-party upstream quota out-of-scope rules; expanded breach runbook covering `/v1/admin/kill-switch`, KMS CMK/DEK/session rotation, `/v1/admin/users/{user_id}/suspend`, GDPR 72-hour regulator reporting timelines, and BYOK rotation email templates; and created Phase 1 / Phase 2 launch readiness checklists.
+- **Repeatable Neon PITR & R2 Restore Drill + Security Suite (`scripts/verify_restore_drill.py`, `tests/security/test_security_txt_and_restore_drill.py`):** Implemented offline CI-safe and live `--database-url`/`--r2-endpoint` restore verification covering Alembic head `20261209_0006`, `FORCE ROW LEVEL SECURITY`, tenant counts/isolation, AES-256-GCM DEK/AAD round-trip + tamper rejection, and R2 SHA-256 manifest checks, along with full endpoint/parity/fault-injection/documentation pytest coverage.
+
 ## [Unreleased] - Sprint 7 (Part A)
 
 ### Added
