@@ -2020,3 +2020,117 @@ async def mock_patch_routing_settings(body: MockRoutingSettingsPatchRequest) -> 
             "updated_at": "2026-12-09T00:05:00Z",
         },
     )
+
+
+class MockAccountDeleteRequest(BaseModel):
+    confirm_phrase: str
+
+
+class MockAdminSuspendRequest(BaseModel):
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class MockKillSwitchUpdateRequest(BaseModel):
+    global_decrypt_disabled: bool = False
+    disabled_providers: list[str] = Field(default_factory=list)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+_MOCK_KILL_SWITCH_STATE: dict[str, Any] = {
+    "global_decrypt_disabled": False,
+    "disabled_providers": [],
+    "reason": "nominal",
+    "updated_at": "2026-12-10T00:00:00Z",
+}
+
+
+@app.post("/v1/account/export")
+async def mock_account_export() -> Response:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "profile.json", json.dumps({"user_id": "mock-user", "email": "mock@example.com"})
+        )
+        zf.writestr("keys_metadata.json", json.dumps([]))
+        zf.writestr("conversations.json", json.dumps({"folders": [], "threads": []}))
+        zf.writestr("documents.json", json.dumps([]))
+        zf.writestr("media_assets.json", json.dumps([]))
+        zf.writestr("virtual_keys.json", json.dumps([]))
+        zf.writestr("audit_log.json", json.dumps([]))
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="velqora-gdpr-export.zip"'},
+    )
+
+
+@app.post("/v1/account/delete")
+async def mock_account_delete(body: MockAccountDeleteRequest) -> JSONResponse:
+    if body.confirm_phrase != "DELETE MY ACCOUNT":
+        return JSONResponse(
+            status_code=400,
+            content={
+                "error": {"code": "INVALID_CONFIRMATION", "message": "Invalid confirmation phrase"}
+            },
+        )
+    return JSONResponse(
+        status_code=200,
+        content={
+            "deleted": True,
+            "shredded_keys_count": 2,
+            "purged_r2_objects": 1,
+            "revoked_sessions": 1,
+            "audit_event": "crypto_shred_account",
+        },
+    )
+
+
+@app.post("/v1/admin/users/{user_id}/suspend")
+async def mock_admin_suspend_user(user_id: str, body: MockAdminSuspendRequest) -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "user_id": user_id,
+            "is_active": False,
+            "suspended": True,
+            "revoked_sessions": 1,
+            "reason": body.reason,
+            "updated_at": "2026-12-10T00:00:00Z",
+        },
+    )
+
+
+@app.post("/v1/admin/users/{user_id}/unsuspend")
+async def mock_admin_unsuspend_user(user_id: str, body: MockAdminSuspendRequest) -> JSONResponse:
+    return JSONResponse(
+        status_code=200,
+        content={
+            "user_id": user_id,
+            "is_active": True,
+            "suspended": False,
+            "revoked_sessions": 0,
+            "reason": body.reason,
+            "updated_at": "2026-12-10T00:00:00Z",
+        },
+    )
+
+
+@app.get("/v1/admin/kill-switch")
+async def mock_admin_get_kill_switch() -> JSONResponse:
+    return JSONResponse(status_code=200, content=_MOCK_KILL_SWITCH_STATE)
+
+
+@app.post("/v1/admin/kill-switch")
+async def mock_admin_set_kill_switch(body: MockKillSwitchUpdateRequest) -> JSONResponse:
+    _MOCK_KILL_SWITCH_STATE.update(
+        {
+            "global_decrypt_disabled": body.global_decrypt_disabled,
+            "disabled_providers": list(body.disabled_providers),
+            "reason": body.reason,
+            "updated_at": "2026-12-10T00:05:00Z",
+        }
+    )
+    return JSONResponse(status_code=200, content=_MOCK_KILL_SWITCH_STATE)
